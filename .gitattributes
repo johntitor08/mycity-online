@@ -1,0 +1,3 @@
+# Satır sonları depoda da çalışma kopyasında da LF. Godot dosyaları LF yazdığı için Windows'ta
+# (core.autocrlf=true) .import ve .tscn dosyalarında sahte "değişti" görünmez.
+* text=auto eol=lf
