@@ -293,9 +293,9 @@ func req_roll(d: Dictionary) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	if now < float(g.busy) or position(g.rolls)[2]:
 		return
-	var x := clampf(float(d.get("x", 0.0)), -18.0, 18.0)
-	var c := clampf(float(d.get("c", 0.0)), -1.0, 1.0)
-	var p := clampf(float(d.get("p", 0.6)), 0.0, 1.0)
+	var x := U.fclamp(d.get("x", 0.0), -18.0, 18.0, 0.0)
+	var c := U.fclamp(d.get("c", 0.0), -1.0, 1.0, 0.0)
+	var p := U.fclamp(d.get("p", 0.6), 0.0, 1.0, 0.6)
 	var seed := randi()
 	var pins_before: Array = g.standing.duplicate()
 	var res := simulate(x, c, p, pins_before, seed)

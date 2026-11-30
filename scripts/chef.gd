@@ -254,7 +254,7 @@ func req_serve(d: Dictionary) -> void:
 	if now - float(o.t) < min_t or now > float(o.dl):
 		return
 	s.orders.erase(oid)
-	var q := clampf(float(d.get("q", 0.0)), 0.0, 1.0)
+	var q := U.fclamp(d.get("q", 0.0), 0.0, 1.0, 0.0)
 	var fast := clampf((float(o.dl) - now) / (float(o.dl) - float(o.t)), 0.0, 1.0)
 	var pay := int(round(float(info.price) * (0.5 + 0.7 * q) * (1.0 + 0.3 * fast)))
 	var tip := 0
@@ -334,7 +334,7 @@ func req_contest_dish(d: Dictionary) -> void:
 	if _now() > float(o.dl) + 1.0:
 		return
 	c.orders.erase(oid)
-	c.q.append(clampf(float(d.get("q", 0.0)), 0.0, 1.0))
+	c.q.append(U.fclamp(d.get("q", 0.0), 0.0, 1.0, 0.0))
 	Net.tell(self, id, "on_contest", {"orders": _contest_list(id), "done": c.q.size()})
 
 

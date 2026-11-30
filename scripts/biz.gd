@@ -203,7 +203,7 @@ func req_config(d: Dictionary) -> void:
 	var p := _owned(id, i)
 	if p.is_empty() or not is_biz(p):
 		return
-	p.biz["price"] = snappedf(clampf(float(d.get("price", 1.0)), 0.5, 2.0), 0.05)
+	p.biz["price"] = snappedf(U.fclamp(d.get("price", 1.0), 0.5, 2.0, 1.0), 0.05)
 	p.biz["staff"] = clampi(int(d.get("staff", 0)), 0, MAX_STAFF)
 	Net.mark_dirty()
 	Land._broadcast()
