@@ -39,3 +39,40 @@ static func rate_ok(st: Dictionary, id: int, interval: float) -> bool:
 		return false
 	st[id] = [credit - 1.0, now]
 	return true
+
+
+## İstemciden gelen ondalıklı sayıyı güvenle okur. clampf NaN'ı durdurmaz (NaN ile her
+## karşılaştırma false döner), bu yüzden önce is_finite: NaN/INF ya da sayı olmayan değer
+## yerine `def` kullanılır, sonra [lo, hi] aralığına sıkıştırılır.
+static func fclamp(v, lo: float, hi: float, def: float) -> float:
+	var f := def
+	if v is float or v is int:
+		f = float(v)
+	if not is_finite(f):
+		f = def
+	return clampf(f, lo, hi)
+
+
+## Kayda yazılacak verideki NaN/INF değerleri yerinde 0.0 yapar; JSON.stringify bunları
+## geçersiz JSON olarak yazar ve kayıt açılışta okunamaz. Değiştirilen değer sayısını döner.
+static func scrub_nonfinite(v) -> int:
+	var n := 0
+	if v is Dictionary:
+		for k in v.keys():
+			var x = v[k]
+			if x is float:
+				if not is_finite(x):
+					v[k] = 0.0
+					n += 1
+			elif x is Dictionary or x is Array:
+				n += scrub_nonfinite(x)
+	elif v is Array:
+		for i in v.size():
+			var x = v[i]
+			if x is float:
+				if not is_finite(x):
+					v[i] = 0.0
+					n += 1
+			elif x is Dictionary or x is Array:
+				n += scrub_nonfinite(x)
+	return n

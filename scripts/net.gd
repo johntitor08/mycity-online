@@ -1254,6 +1254,10 @@ func on_toast(d: Dictionary) -> void:
 
 func _save() -> void:
 	save_data["plots"] = Land.plots
+	# NaN/INF JSON'a geçersiz yazılır; öyle bir kayıt açılışta okunamaz. Yazmadan önce temizle.
+	var bad := U.scrub_nonfinite(save_data)
+	if bad > 0:
+		log_line("UYARI: kayıtta %d geçersiz sayı (NaN/INF) bulundu, 0 yapıldı." % bad)
 	# Önce geçici dosyaya yaz, sonra yerine taşı: yazarken kapanırsa kayıt bozulmaz.
 	var tmp := save_path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
@@ -1270,12 +1274,44 @@ func _save() -> void:
 		log_line("UYARI: kayıt taşınamadı: %s" % error_string(err))
 
 
+func _read_json(path: String):
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return null
+	return JSON.parse_string(f.get_as_text())
+
+
+## Kayıt okunamadı: boş kayıtla açılıp ilk kayıtta herkesi silmek yerine bozuk dosyayı
+## kenara al ve yedekler/ içindeki en yeni okunabilir yedeği yükle.
+func _recover_save():
+	var stamp := Time.get_datetime_string_from_system(false, false).replace(":", "").replace("-", "").replace("T", "-")
+	var broken := save_path.get_basename() + ".bozuk-%s.json" % stamp
+	DirAccess.copy_absolute(ProjectSettings.globalize_path(save_path), ProjectSettings.globalize_path(broken))
+	log_line("UYARI: kayıt okunamadı, %s olarak kenara alındı." % broken.get_file())
+	var dir := save_path.get_base_dir().path_join("yedekler")
+	var files: Array = []
+	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(dir)):
+		for fn in DirAccess.get_files_at(ProjectSettings.globalize_path(dir)):
+			if fn.begins_with("kayit-") and fn.ends_with(".json"):
+				files.append(fn)
+	files.sort()
+	files.reverse()
+	for fn in files:
+		var v = _read_json(dir.path_join(fn))
+		if v is Dictionary:
+			log_line("Kayıt yedekten yüklendi: %s" % fn)
+			return v
+	log_line("UYARI: okunabilir yedek bulunamadı, boş kayıtla başlanıyor (bozuk dosya korunuyor).")
+	return null
+
+
 func _load() -> void:
 	save_data = {"players": {}, "plots": []}
 	if not FileAccess.file_exists(save_path):
 		return
-	var f := FileAccess.open(save_path, FileAccess.READ)
-	var parsed = JSON.parse_string(f.get_as_text())
+	var parsed = _read_json(save_path)
+	if not parsed is Dictionary:
+		parsed = _recover_save()
 	if parsed is Dictionary:
 		# Bilinmeyen/yeni bölümler (klanlar, yarış rekorları...) olduğu gibi korunur.
 		for k in parsed:

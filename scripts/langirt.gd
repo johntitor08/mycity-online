@@ -144,7 +144,7 @@ func _free(id: int) -> void:
 func req_rod(y: float) -> void:
 	var i := _seats.find(Net.sender())
 	if i >= 0:
-		_rod[i] = clampf(y, ROD_RANGE.x, ROD_RANGE.y)
+		_rod[i] = U.fclamp(y, ROD_RANGE.x, ROD_RANGE.y, (ROD_RANGE.x + ROD_RANGE.y) / 2.0)
 
 
 func _try_start() -> void:
