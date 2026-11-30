@@ -39,6 +39,20 @@ tren hattı, sinema ve karaoke, paintball arenası, özel adalar ve okyanus tica
 ./test.sh            # otomatik testler
 ```
 
+Windows'ta (PowerShell) aynı betiklerin `.ps1` karşılıkları var. Godot 4.6+ sırayla `GODOT` ortam
+değişkeninde, `PATH`'te, repo klasörünün yanında, İndirilenler'de, Masaüstü'nde, Program Files'ta, Scoop'ta
+ve Steam'de aranır (`tools/godot.ps1`); bulunamazsa: `$env:GODOT = 'C:\...\Godot_v4.6.3-stable_win64.exe'`.
+
+```powershell
+.\oyna.ps1           # oyunu aç
+.\sunucu.ps1 7777    # ekransız adanmış sunucu (Ctrl+C ile kapanır)
+.\duzenle.ps1        # Godot düzenleyicisinde aç
+.\test.ps1           # otomatik testler
+.\tools\teaser.ps1   # tanıtım videosu (ffmpeg gerekir)
+```
+Sunucunun portlarına başka bilgisayarlardan ulaşılabilmesi için ilk açılışta çıkan Windows Güvenlik Duvarı
+uyarısında izin verin. `deploy/` ve `tools/teaser_dev.sh` yalnızca Linux içindir.
+
 Menüde:
 - **Sunucu Kur ve Oyna**: Bu bilgisayar sunucu olur, sen de oynarsın.
 - **Sunucuya Katıl**: Arkadaşının IP adresini ve portunu yazıp bağlan.
