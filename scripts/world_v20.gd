@@ -484,6 +484,39 @@ func _draw_sub_dock(p: Vector2) -> void:
 		FD.circle(w, sp + Vector2(-26 + k * 26, 0), 7, Color("#7dd3fc"))
 
 
+## Denizaltıdaki oyuncu: sarı gövde, kulede kaptan, önde far, arkada pervane (sağa/sola döner).
+func draw_sub(p: Vector2, app: Dictionary, facing: String, moving: bool) -> void:
+	var t := float(w._t)
+	var dir := -1.0 if facing == "left" else 1.0
+	var c := p + Vector2(0, -20 + sin(t * 2.0 + p.x * 0.01) * 3.0)      # suda hafifçe salınır
+	w.draw_set_transform(p + Vector2(0, 10), 0, Vector2(1, 0.3))
+	FD.circle(w, Vector2.ZERO, 44, Color(0, 0, 0, 0.25))
+	w.draw_set_transform(Vector2.ZERO)
+	# kule ve içindeki kaptan (gövdeden önce çizilir; gövde belden aşağısını örter)
+	w.draw_rect(Rect2(c + Vector2(-16, -34), Vector2(32, 26)), Color("#d97706"))
+	Avatar.draw(w, c + Vector2(0, -24), app, "down" if facing == "up" else facing, 0, 0.8, true)
+	w.draw_line(c + Vector2(8 * dir, -34), c + Vector2(8 * dir, -52), Color("#475569"), 3)
+	w.draw_line(c + Vector2(8 * dir, -52), c + Vector2(16 * dir, -52), Color("#475569"), 3)
+	# gövde
+	w.draw_set_transform(c, 0, Vector2(1, 0.55))
+	FD.circle(w, Vector2.ZERO, 48, Color("#b45309"))
+	FD.circle(w, Vector2(0, -3), 45, Color("#f59e0b"))
+	w.draw_set_transform(Vector2.ZERO)
+	for k in 3:
+		FD.circle(w, c + Vector2(-24 + k * 24, 2), 7, Color("#1e3a8a"))
+		FD.circle(w, c + Vector2(-24 + k * 24, 2), 5, Color("#7dd3fc"))
+	# far ve pervane
+	FD.circle(w, c + Vector2(44 * dir, 0), 6, Color("#fef9c3"))
+	var tail := c + Vector2(-50 * dir, 0)
+	w.draw_rect(Rect2(tail.x - 4, tail.y - 4, 8, 8), Color("#78350f"))
+	var blade := 14.0 * absf(sin(t * (18.0 if moving else 4.0)))
+	w.draw_line(tail + Vector2(-2 * dir, -blade), tail + Vector2(-2 * dir, blade), Color("#a8a29e"), 4)
+	if moving:
+		for k in 3:
+			var u := fposmod(t * 1.6 + k * 0.33, 1.0)
+			FD.circle(w, tail + Vector2(-dir * (10.0 + u * 40.0), sin(t * 5.0 + k) * 6.0 - u * 10.0), 2.0 + u * 3.0, Color(0.85, 0.95, 1.0, 0.6 * (1.0 - u)))
+
+
 func _draw_board(p: Vector2) -> void:
 	w.draw_rect(Rect2(p.x - 4, p.y - 10, 6, 40), Color("#78350f"))
 	w.draw_rect(Rect2(p.x - 40, p.y - 70, 80, 60), Color("#a16207"))

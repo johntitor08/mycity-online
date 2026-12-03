@@ -3392,6 +3392,10 @@ func _draw_player(p: Vector2, app: Dictionary, pname: String, me: bool, facing: 
 				_draw_rod(p + Vector2(0, -4), facing, extra)
 			_name(p, -42, pname, name_col, extra)
 			return
+		"sub":
+			v20.draw_sub(p, app, facing, moving)          # 2.0: Batık Şehir'de denizaltı
+			_name(p, -78, pname, name_col, extra)
+			return
 		"boat":
 			_draw_vehicle(p, ride, facing, col, extra.get("vstyle", {}))
 			Avatar.draw(self, p + Vector2(0, -6), app, facing, 0, 1.0, true)
