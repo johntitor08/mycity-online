@@ -59,6 +59,13 @@ Menüde:
 - **Karakterini Düzenle**: Ten rengi, saç modeli (kısa/uzun/topuz/kirpi/kel), saç, tişört ve
   pantolon rengi. Oyun içinde sol üstteki **Karakter** butonuyla da değiştirilebilir.
 
+## 2.5.3: Denizaltı görünüyor, muhtarlık onarılıyor, daha sağlam kayıt
+
+- **Denizaltı:** Batık Şehir'de denizaltıya binince artık denizaltı çiziliyor: sarı gövde, kulede kaptan, önde far, dönen pervane ve kabarcıklar.
+- **Afet:** Muhtar Rıza muhtarlığın kapısında durduğu için hasarlı muhtarlık onarılamıyordu (konuşma öne geçiyordu). Artık kapıda E ile onarılıyor.
+- **Sunucu güvenliği:** istemciden gelen geçersiz sayılar (NaN/INF) reddediliyor; kayıt dosyası okunamazsa sunucu boş kayıtla açılmak yerine bozuk dosyayı kenara alıp en yeni yedekten yükleniyor.
+- **Windows:** `oyna`, `sunucu`, `duzenle`, `test` ve `teaser` betiklerinin PowerShell (`.ps1`) sürümleri eklendi.
+
 ## 2.5.2: Kışın beyaz deniz düzeltildi
 
 - 2.5.1'de plajdan uzaklaşınca (açık deniz, Martı Adası çevresi) deniz çizilmiyordu; kışın deniz beyaz, diğer mevsimlerde yeşil görünüyordu. Artık deniz her yerde doğru çiziliyor.
