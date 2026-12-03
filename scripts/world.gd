@@ -897,6 +897,10 @@ func _update_zone() -> void:
 	for k in Map.NPCS:
 		if my_pos.distance_to(Map.NPCS[k].pos) < Map.NPC_TALK_RANGE:
 			z = {"type": "npc", "npc": k, "label": "Konuş: %s" % Map.NPCS[k].name}
+	if z.get("type", "") == "npc":
+		var az: Dictionary = town.extra_zone({})
+		if not az.is_empty():
+			z = az                             # afet görevi (ör. Muhtar'ın kapısındaki hasarlı muhtarlık) konuşmadan önce gelir
 	var dz := _detective_zone({})
 	if not dz.is_empty():
 		z = dz                                 # ipucu/şüpheli NPC konuşmasından da önce gelir
