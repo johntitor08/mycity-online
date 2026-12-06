@@ -36,24 +36,25 @@ if [ ! -d "$D/.godot/imported" ]; then
 	godot_calistir --headless --path "$D" --import > "$TMP/import.log" 2>&1
 fi
 
-# Ön planda çalıştırır, çıktıyı süzerek canlı gösterir; Godot'nun çıkış kodunu döndürür.
+# Ön planda çalıştırır, çıktıyı süzerek canlı gösterir (tamamı $TMP/<ad>.log'a); Godot'nun çıkış kodunu döndürür.
 calistir() {
-	desen=$1
-	shift
-	{ G "$@" 2>&1; echo $? > "$TMP/kod"; } | grep -E "$desen"
+	ad=$1
+	desen=$2
+	shift 2
+	{ G "$@" 2>&1; echo $? > "$TMP/kod"; } | tee "$TMP/$ad.log" | grep -E "$desen"
 	return "$(cat "$TMP/kod")"
 }
 
 G --test-yardimci > "$TMP/yardimci.log" 2>&1 &
 PIDLER="$PIDLER $!"
-calistir "OK|HATA|SONUÇ|poker\]|atlandı" --test-host
+calistir ev_sahibi "OK|HATA|SONUÇ|poker\]|atlandı" --test-host
 kod1=$?
 [ "$kod1" -ne 0 ] && echo "HATA  ev sahibi testi başarısız (çıkış $kod1)"
 # Test sunucusu ayrı portta çalışır; açık bir oyun sunucusuyla çakışmaz.
 G --sunucu --port=7795 --kayit=user://test_srv.json --hizsiz > "$TMP/sunucu.log" 2>&1 &
 PIDLER="$PIDLER $!"
 sleep 3
-calistir "HATA|SONUÇ" --test-istemci --port=7795
+calistir istemci "HATA|SONUÇ" --test-istemci --port=7795
 kod2=$?
 [ "$kod2" -ne 0 ] && echo "HATA  sunucu + istemci testi başarısız (çıkış $kod2)"
 if [ "$kod1" -eq 0 ] && [ "$kod2" -eq 0 ]; then

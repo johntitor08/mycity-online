@@ -44,6 +44,16 @@ jobs:
           "$GODOT" --version
           ./test.sh
 
+      - name: Başarısız testin tam loglarını göster
+        if: failure()
+        run: |
+          for f in build/*.log; do
+            [ -f "$f" ] || continue
+            echo "::group::$f"
+            cat "$f"
+            echo "::endgroup::"
+          done
+
       - name: Başarısız testin loglarını yükle
         if: failure()
         uses: actions/upload-artifact@v4
