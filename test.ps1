@@ -36,7 +36,7 @@ try {
 	$kod1 = Invoke-Test 'OK|HATA|SONUÇ|poker\]|atlandı' @('--test-host')
 	if ($kod1 -ne 0) { Write-Host "HATA  ev sahibi testi başarısız (çıkış $kod1)" }
 	# Test sunucusu ayrı portta çalışır; açık bir oyun sunucusuyla çakışmaz.
-	Start-ArkaPlan 'sunucu' @('--sunucu', '--port=7795', '--kayit=user://test_srv.json', '--hizsiz')
+	Start-ArkaPlan 'sunucu' @('--sunucu', '--port=7795', '--kayit=user://test_srv.json', '--hizsiz', '--olaysiz')
 	Start-Sleep -Seconds 3
 	$kod2 = Invoke-Test 'HATA|SONUÇ' @('--test-istemci', '--port=7795')
 	if ($kod2 -ne 0) { Write-Host "HATA  sunucu + istemci testi başarısız (çıkış $kod2)" }

@@ -51,7 +51,7 @@ calistir ev_sahibi "OK|HATA|SONUÇ|poker\]|atlandı" --test-host
 kod1=$?
 [ "$kod1" -ne 0 ] && echo "HATA  ev sahibi testi başarısız (çıkış $kod1)"
 # Test sunucusu ayrı portta çalışır; açık bir oyun sunucusuyla çakışmaz.
-G --sunucu --port=7795 --kayit=user://test_srv.json --hizsiz > "$TMP/sunucu.log" 2>&1 &
+G --sunucu --port=7795 --kayit=user://test_srv.json --hizsiz --olaysiz > "$TMP/sunucu.log" 2>&1 &
 PIDLER="$PIDLER $!"
 sleep 3
 calistir istemci "HATA|SONUÇ" --test-istemci --port=7795

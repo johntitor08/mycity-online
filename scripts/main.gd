@@ -55,6 +55,10 @@ func _ready() -> void:
 			Net.server_desc = a.trim_prefix("--aciklama=").strip_edges()
 		elif a == "--hizsiz":
 			Net.speed_check = false
+		elif a == "--olaysiz":
+			# test sunucusu: doğal zombi gecesi ve takvimli festival testleri bozmasın (ev sahibi testi de böyle yapar)
+			Zombies.natural = false
+			Festival.natural = false
 		elif a.begins_with("--yonetici="):
 			Net.admins_arg = Array(a.trim_prefix("--yonetici=").split(",", false))
 	if "--sunucu" in args or "--server" in args:
