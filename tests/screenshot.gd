@@ -2563,8 +2563,8 @@ func _shots_16(w) -> void:
 	Ocean._kraken.hp = int(Ocean._kraken.max * 0.55)
 	Ocean._broadcast_world()
 	await _wait(1.0)
-	w._harp_t = -10.0
-	w._harpoon()
+	w.offshore._harp_t = -10.0
+	w.offshore._harpoon()
 	await _wait(0.15)
 	await _clear_toasts(w)
 	await _shot("okyanus_kraken")
@@ -2576,7 +2576,7 @@ func _shots_16(w) -> void:
 			Ocean.reveal_around(isl[i].c, 1200.0)
 	Ocean.flush_seen()
 	await _wait(0.6)
-	w.open_ocean_map()
+	w.offshore.open_ocean_map()
 	await _wait(0.8)
 	await _shot("okyanus_harita")
 	w._close_panel()
@@ -2744,9 +2744,9 @@ func _shots_17(w) -> void:
 	Cargo._raids[me].p = far + Vector2(330, -120)
 	Cargo._broadcast_raids()
 	await _wait(0.4)
-	w._harp_t = -10.0
+	w.offshore._harp_t = -10.0
 	w.zone = {"type": "ocean_harpoon", "target": "raid", "owner": Net.my_name}
-	w._harpoon()
+	w.offshore._harpoon()
 	await _wait(0.15)
 	await _clear_toasts(w)
 	await _shot("korsan_baskini")

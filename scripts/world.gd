@@ -68,32 +68,6 @@ const PET_TEX := {
 	"korsan": preload("res://assets/pets/parrot.svg"),
 }
 const NpcSim = preload("res://scripts/npc_sim.gd")
-const BUILDING_TEX := {
-	"hospital": preload("res://assets/buildings/hospital.svg"),
-	"market": preload("res://assets/buildings/market.svg"),
-	"casino": preload("res://assets/buildings/casino.svg"),
-	"poker": preload("res://assets/buildings/poker.svg"),
-	"realestate": preload("res://assets/buildings/realestate.svg"),
-	"galeri": preload("res://assets/buildings/galeri.svg"),
-	"pazar": preload("res://assets/buildings/pazar.svg"),
-	"mobilya": preload("res://assets/buildings/mobilya.svg"),
-	"petshop": preload("res://assets/buildings/petshop.svg"),
-	"muze": preload("res://assets/buildings/muze.svg"),
-	"teleferik": preload("res://assets/buildings/teleferik.svg"),
-	"teleferik_dag": preload("res://assets/buildings/teleferik.svg"),
-	"dagevi": preload("res://assets/buildings/dagevi.svg"),
-	"hara": preload("res://assets/buildings/hara.svg"),
-	"okul": preload("res://assets/buildings/okul.svg"),
-	"terminal": preload("res://assets/buildings/terminal.svg"),
-	"spor": preload("res://assets/buildings/spor.svg"),
-	"akvaryum": preload("res://assets/buildings/akvaryum.svg"),
-	"sinema": preload("res://assets/buildings/sinema.svg"),
-	"muhtarlik": preload("res://assets/buildings/muhtarlik.svg"),
-	"karakol": preload("res://assets/buildings/karakol.svg"),
-	"banka": preload("res://assets/buildings/banka.svg"),
-	"carsi": preload("res://assets/buildings/carsi.svg"),
-	"fabrika": preload("res://assets/buildings/fabrika.svg"),
-}
 const CAR_BODY := preload("res://assets/vehicles/car_body.svg")
 const CAR_DETAIL := preload("res://assets/vehicles/car_detail.svg")
 const BIKE_TEX := preload("res://assets/vehicles/bike.svg")
@@ -167,14 +141,13 @@ var town                    # 1.9: Yeni Mahalle, tuning ve drift, sokak yarış�
 var v20                     # 2.0: Batık Şehir, belediye projeleri, festival, akademi (world_v20.gd)
 var roads                   # 2.1: otoyol, Yalıkent ve Çamlıbel, otogar (world_roads.gd)
 var inside                  # 2.3: kurum iç mekanları (world_inside.gd)
+var offshore                # 1.6: Açık Okyanus ve oyuncu adaları (world_ocean.gd)
+var rooms                   # ev içleri, mobilya yerleştirme, hapishane (world_rooms.gd)
+var downtown                # şehir merkezi: yollar, binalar, arsalar, plaj… (world_city.gd)
 var _win_queue: Array = []
 var _vr := Rect2()            # 2.5.1: bu karenin görüş alanı (kenar payıyla); dışındakiler çizilmez
 var ground: Node2D            # 2.5.1: sabit zemin (çim, lekeler, çiçekler) — bir kez çizilir, mevsimde yenilenir
 var _ground_key := ""
-var _ground_mesh: ArrayMesh     # çizim komutu mesh'e başvurur: canlı tutulmalı
-var _ocean_acc := 0.0
-var _ocean_flush := 0.0
-var _harp_t := -10.0
 var _bump_vel := Vector2.ZERO
 var _bump_t := {}
 var _takeoff_t := -99.0
@@ -222,6 +195,9 @@ class LabelDrawer extends Node2D:
 
 func _ready() -> void:
 	font = ThemeDB.fallback_font
+	offshore = preload("res://scripts/world_ocean.gd").new(self)
+	rooms = preload("res://scripts/world_rooms.gd").new(self)
+	downtown = preload("res://scripts/world_city.gd").new(self)
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	my_pos = Net.spawn_pos
 	camera = Camera2D.new()
@@ -238,7 +214,7 @@ func _ready() -> void:
 	Settings.changed.connect(_on_settings)
 	ground = Node2D.new()
 	ground.show_behind_parent = true
-	ground.draw.connect(_draw_ground_layer)
+	ground.draw.connect(downtown._draw_ground_layer)
 	add_child(ground)
 	ui_layer = CanvasLayer.new()
 	add_child(ui_layer)
@@ -433,9 +409,9 @@ func _process(delta: float) -> void:
 	v20.tick(delta)
 	Net.update_my_pos(my_pos, delta)
 	if _ocean:
-		_ocean_tick(delta)
+		offshore._ocean_tick(delta)
 		if panel == null and zone.get("type", "") == "ocean_harpoon" and Settings.held("interact"):
-			_harpoon()
+			offshore._harpoon()
 	if my_moving:
 		_walked += delta
 		if _walked > 1.2:
@@ -524,7 +500,7 @@ func _can_stand(p: Vector2, ride: String) -> bool:
 	if adv.ext != "":
 		return adv.can_stand(p)
 	if _ocean:
-		return _ocean_can_stand(p, ride)
+		return offshore._ocean_can_stand(p, ride)
 	if _fair and Paint.in_match():
 		return Paint.free_at(p) or not Paint.free_at(my_pos)
 	if _fair and Map.ARENA.has_point(p) and not Map.ARENA.has_point(my_pos):
@@ -619,7 +595,7 @@ func _toggle_vehicle() -> void:
 		Mountain.ski_stop()
 		return
 	if _ocean:
-		_ocean_toggle_vehicle()
+		offshore._ocean_toggle_vehicle()
 		return
 	if _mount:
 		hud.show_toast("Dağda araç kullanılmaz. Kayak için telesiyeje git.", false)
@@ -710,21 +686,6 @@ func _near_shore() -> bool:
 	return false
 
 
-## Fare altındaki karo (ev içinde, yerleştirme için).
-func _mouse_tile() -> Vector2i:
-	if _room < 0:
-		return Vector2i(-1, -1)
-	var lvl := int(Land.view[_room].level)
-	var r := Map.interior_rect(_room, lvl)
-	var m := get_global_mouse_position() - r.position
-	return Vector2i(int(floor(m.x / Map.TILE)), int(floor(m.y / Map.TILE)))
-
-
-func start_placing(k: String) -> void:
-	placing = k
-	hud.show_toast("Sol tık: yerleştir · Sağ tık: eşyayı kaldır · Esc: bitir")
-
-
 func _facing_of(v: Vector2) -> String:
 	if absf(v.x) > absf(v.y):
 		return "right" if v.x > 0 else "left"
@@ -754,7 +715,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and panel == null:
 		if _room >= 0 and _room < Land.view.size() and Land.view[_room].owner == Net.my_name:
 			if event.button_index == MOUSE_BUTTON_LEFT and placing != "":
-				var t := _mouse_tile()
+				var t: Vector2i = rooms._mouse_tile()
 				var sz: Vector2i = Homes.FURNITURE[placing].size
 				Homes.place(_room, placing, t.x - int(sz.x / 2.0), t.y - int(sz.y / 2.0))
 				Sfx.play("place")
@@ -801,7 +762,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_vehicle()
 	elif Settings.is_key(k, "map"):
 		if _ocean:
-			open_ocean_map()
+			offshore.open_ocean_map()
 		else:
 			open_map()
 	elif Settings.is_key(k, "phone"):
@@ -859,7 +820,7 @@ func _update_zone() -> void:
 		_update_fair_zone()
 		return
 	if _ocean:
-		_update_ocean_zone()
+		offshore._update_ocean_zone()
 		return
 	if my_ride() == "balloon":
 		zone = {}
@@ -1091,9 +1052,9 @@ func _open_panel() -> void:
 	if zone.type == "kayik":
 		_board_kayik()
 		return
-	if _ocean_interact():
+	if offshore._ocean_interact():
 		return
-	if _isle_interact():
+	if offshore._isle_interact():
 		return
 	if zone.type == "moored":
 		if Garage.has_boat():
@@ -1268,7 +1229,7 @@ func _open_panel() -> void:
 	if panel.has_signal("place_requested"):
 		panel.place_requested.connect(func(k):
 			_close_panel()
-			start_placing(k))
+			rooms.start_placing(k))
 	panel.closed.connect(_close_panel)
 	ui_layer.add_child(panel)
 	Sfx.play("open", -4.0)
@@ -1681,25 +1642,6 @@ func _draw_nav() -> void:
 	draw_colored_polygon(PackedVector2Array([t + Vector2(0, -40), t + Vector2(24, -32), t + Vector2(0, -24)]), Color("#ef4444"))
 
 
-## Plaj sahası: çizgiler, kaleler, skor.
-func _draw_field() -> void:
-	var f: Rect2 = Football.FIELD
-	draw_rect(f, Color(0.95, 0.85, 0.6, 0.6))
-	draw_rect(f, Color(1, 1, 1, 0.9), false, 3)
-	draw_line(Vector2(f.get_center().x, f.position.y), Vector2(f.get_center().x, f.end.y), Color(1, 1, 1, 0.9), 2)
-	draw_arc(f.get_center(), 34, 0, TAU, 32, Color(1, 1, 1, 0.9), 2)
-	for side in [-1, 1]:
-		var gx: float = f.position.x if side == -1 else f.end.x
-		var gy := f.get_center().y
-		var col := Color("#ef4444") if side == -1 else Color("#3b82f6")
-		draw_rect(Rect2(gx + (-18 if side == -1 else 0), gy - Football.GOAL_HALF, 18, Football.GOAL_HALF * 2), Color(1, 1, 1, 0.35))
-		for k in 5:
-			var yy := gy - Football.GOAL_HALF + k * Football.GOAL_HALF / 2.0
-			draw_line(Vector2(gx, yy), Vector2(gx + 18 * side, yy), Color(1, 1, 1, 0.6), 1)
-		draw_line(Vector2(gx, gy - Football.GOAL_HALF), Vector2(gx, gy + Football.GOAL_HALF), col, 5)
-	_text(Vector2(f.position.x, f.position.y - 10), "KIRMIZI %d : %d MAVİ" % [int(Football.score.red), int(Football.score.blue)], 18, Color("#fde68a"), f.size.x)
-
-
 func _draw_ball(p: Vector2) -> void:
 	draw_set_transform(p + Vector2(3, 7), 0, Vector2(1, 0.4))
 	FD.circle(self, Vector2.ZERO, 10, Color(0, 0, 0, 0.25))
@@ -1791,108 +1733,6 @@ func _draw_snow_fx() -> void:
 
 
 # ================================================================== 0.9: şehir detayları
-
-func _draw_river() -> void:
-	var r: Rect2 = Map.RIVER
-	draw_rect(r.grow(6), Color("#c9b57e"))
-	draw_rect(r, Color("#2f7fc1"))
-	for k in 18:
-		var y := fmod(k * 37.0 + _t * 40.0, r.size.y)
-		var x := r.position.x + 10 + fmod(k * 13.0, r.size.x - 20)
-		draw_line(Vector2(x, r.position.y + y), Vector2(x, r.position.y + y + 10), Color(1, 1, 1, 0.35), 2)
-
-
-func _draw_bridge() -> void:
-	var b: Rect2 = Map.BRIDGE
-	draw_rect(Rect2(b.position + Vector2(4, 6), b.size), Color(0, 0, 0, 0.25))
-	draw_rect(b, Color("#a8a29e"))
-	for y in range(int(b.position.y) + 8, int(b.end.y), 14):
-		draw_line(Vector2(b.position.x, y), Vector2(b.end.x, y), Color("#78716c"), 1)
-	for x in [b.position.x + 2, b.end.x - 6]:
-		draw_rect(Rect2(x, b.position.y, 4, b.size.y), Color("#57534e"))
-		for y in range(int(b.position.y), int(b.end.y), 22):
-			draw_rect(Rect2(x - 2, y, 8, 8), Color("#44403c"))
-	draw_rect(Rect2(b.position.x + 8, 390, b.size.x - 16, 110), Color("#4b5563"))   # yol kısmı
-
-
-func _draw_park() -> void:
-	var p: Rect2 = Map.PARK
-	draw_rect(p, Color(0.32, 0.6, 0.3, 0.55))
-	draw_rect(p, Color("#4d7c0f"), false, 3)
-	var cy := p.get_center().y
-	draw_rect(Rect2(p.position.x, cy - 10, p.size.x, 20), Color("#e7d9b0"))               # yürüyüş yolu
-	draw_rect(Rect2(Map.FOUNTAIN.x - 10, p.position.y, 20, p.size.y), Color("#e7d9b0"))
-	for fx in [p.position.x + 70, p.position.x + 250, p.position.x + 600, p.position.x + 680]:
-		for fy in [cy - 46, cy + 30]:
-			if Map.STAGE.grow(10).intersects(Rect2(fx, fy, 70, 18)):
-				continue
-			draw_rect(Rect2(fx, fy, 70, 18), Color("#7c4a1e"))
-			for k in 6:
-				FD.circle(self, Vector2(fx + 7 + k * 11, fy + 9), 4, [Color("#f472b6"), Color("#facc15"), Color("#f87171"), Color("#c084fc")][(k + int(fx)) % 4])
-	for bx in [p.position.x + 170, p.position.x + 380, p.position.x + 560]:
-		draw_rect(Rect2(bx, cy + 14, 40, 8), Color("#92400e"))                            # banklar
-		draw_rect(Rect2(bx, cy + 10, 40, 4), Color("#78350f"))
-	_text(Vector2(p.position.x, p.position.y + 20), "ŞEHİR PARKI", 16, Color(1, 1, 1, 0.85), p.size.x)
-	# Şampiyonlar Duvarı
-	var cw := Map.CHAMPIONS_WALL
-	draw_rect(Rect2(cw.x - 50, cw.y - 46, 100, 46), Color("#57534e"))
-	draw_rect(Rect2(cw.x - 44, cw.y - 40, 88, 34), Color("#78716c"))
-	for k in 3:
-		FD.circle(self, Vector2(cw.x - 26 + k * 26, cw.y - 23), 8, [Color("#facc15"), Color("#cbd5e1"), Color("#d97706")][k])
-	_text(Vector2(cw.x - 80, cw.y - 52), "ŞAMPİYONLAR DUVARI", 12, Color("#fde68a"), 160)
-	# çeşme
-	var f := Map.FOUNTAIN
-	var rr := Map.FOUNTAIN_R
-	draw_set_transform(f, 0, Vector2(1, 0.6))
-	FD.circle(self, Vector2.ZERO, rr + 6, Color("#9ca3af"))
-	FD.circle(self, Vector2.ZERO, rr, Color("#38bdf8"))
-	for k in 3:
-		var w := fmod(_t * 18.0 + k * 12.0, rr)
-		draw_arc(Vector2.ZERO, w, 0, TAU, 24, Color(1, 1, 1, 0.5 * (1.0 - w / rr)), 2)
-	draw_set_transform(Vector2.ZERO)
-	draw_rect(Rect2(f.x - 6, f.y - 34, 12, 30), Color("#d1d5db"))
-	for k in 8:
-		var a := TAU * k / 8.0 + _t * 0.5
-		var tip := f + Vector2(cos(a) * 24.0, -34.0 + sin(_t * 6.0 + k) * 2.0)
-		draw_line(f + Vector2(0, -36), f + Vector2(cos(a) * 12.0, -44), Color(0.75, 0.92, 1.0, 0.8), 2)
-		draw_line(f + Vector2(cos(a) * 12.0, -44), tip + Vector2(0, 14), Color(0.75, 0.92, 1.0, 0.6), 2)
-
-
-func _draw_clock_tower(c: Vector2) -> void:
-	draw_set_transform(c + Vector2(0, 4), 0, Vector2(1, 0.35))
-	FD.circle(self, Vector2.ZERO, 30, Color(0, 0, 0, 0.25))
-	draw_set_transform(Vector2.ZERO)
-	draw_rect(Rect2(c.x - 22, c.y - 150, 44, 150), Color("#b45309"))
-	draw_rect(Rect2(c.x - 22, c.y - 150, 44, 150), Color("#78350f"), false, 2)
-	for y in range(int(c.y) - 140, int(c.y), 20):
-		draw_line(Vector2(c.x - 22, y), Vector2(c.x + 22, y), Color("#92400e"), 1)
-	draw_colored_polygon(PackedVector2Array([c + Vector2(-28, -150), c + Vector2(28, -150), c + Vector2(0, -190)]), Color("#1e3a8a"))
-	var cc := c + Vector2(0, -122)
-	FD.circle(self, cc, 17, Color("#f8fafc"))
-	draw_arc(cc, 17, 0, TAU, 32, Color("#1f2937"), 2)
-	for k in 12:
-		var a := TAU * k / 12.0
-		FD.circle(self, cc + Vector2(cos(a), sin(a)) * 14.0, 1.0, Color("#1f2937"))
-	var h := Env.hour
-	var ha := TAU * fmod(h, 12.0) / 12.0 - PI / 2.0
-	var ma := TAU * (h - floorf(h)) - PI / 2.0
-	draw_line(cc, cc + Vector2(cos(ha), sin(ha)) * 8.0, Color("#111827"), 2.5)
-	draw_line(cc, cc + Vector2(cos(ma), sin(ma)) * 13.0, Color("#111827"), 1.5)
-	draw_rect(Rect2(c.x - 8, c.y - 26, 16, 26), Color("#451a03"))
-
-
-func _draw_bus(p: Vector2, dir: Vector2) -> void:
-	var ang := dir.angle()
-	draw_set_transform(p + Vector2(4, 8), ang, Vector2.ONE)
-	draw_rect(Rect2(-70, -24, 140, 48), Color(0, 0, 0, 0.25))
-	draw_set_transform(p, ang, Vector2.ONE)
-	draw_rect(Rect2(-72, -26, 144, 52), Color("#facc15"))
-	draw_rect(Rect2(-72, -26, 144, 52), Color("#854d0e"), false, 3)
-	for k in 5:
-		draw_rect(Rect2(-60 + k * 26, -20, 18, 40), Color("#bae6fd"))
-	draw_rect(Rect2(56, -22, 12, 44), Color("#1e293b"))
-	draw_set_transform(Vector2.ZERO)
-	_text(p + Vector2(-40, -36), "OTOBÜS", 12, Color("#fde68a"), 80)
 
 
 func _draw_fire(p: Vector2, hp: float) -> void:
@@ -2114,7 +1954,7 @@ func _draw() -> void:
 		_ground_key = gk
 		ground.queue_redraw()
 	if _ocean:
-		_draw_ocean_world()
+		offshore._draw_ocean_world()
 		_draw_snow_fx()
 		labels.items = _label_queue
 		labels.queue_redraw()
@@ -2128,26 +1968,26 @@ func _draw() -> void:
 		return
 	var city := _vr.intersects(Map.WORLD)      # şehir görünmüyorsa (lunapark, dağ, ev içi…) şehir çizimleri atlanır
 	if city:
-		_draw_river()
-		_draw_roads()
-		_draw_bridge()
-		_draw_park()
+		downtown._draw_river()
+		downtown._draw_roads()
+		downtown._draw_bridge()
+		downtown._draw_park()
 		_draw_stage()
-		_draw_race_track()
+		downtown._draw_race_track()
 		if _vr.end.y > Map.BEACH.position.y - 200:      # plaj + deniz (güney kıyısına kadar); yalnız şehrin kuzeyindeyken atlanır
-			_draw_beach()
-		_draw_field()
+			downtown._draw_beach()
+		downtown._draw_field()
 		if _vr.intersects(Map.LAKE.grow(200)):
-			_draw_lake()
-	_draw_interiors()
-	_draw_jail()
+			downtown._draw_lake()
+	rooms._draw_interiors()
+	rooms._draw_jail()
 	_draw_seabed()
 	_draw_mountain()
 	_draw_hippodrome()
 	_draw_fair()
 	_draw_zoo()
 	_draw_korsan()
-	_draw_ocean_gate()
+	offshore._draw_ocean_gate()
 	_draw_rails()
 	_draw_arena()
 	adv.draw_ground()
@@ -2155,20 +1995,20 @@ func _draw() -> void:
 	v20.draw_ground()
 	roads.draw_city_ground()
 	if city:
-		_draw_city_extras()
+		downtown._draw_city_extras()
 	_draw_holiday()
 	_draw_marathon()
 	draw_lamps(_view_rect().grow(60))
 	for i in Map.PLOT_COUNT:
 		if _vr.intersects(Map.plot_rect(i).grow(120)):
-			_draw_plot(i)
+			downtown._draw_plot(i)
 	for b in Map.BUILDINGS:
 		if city and _vr.intersects(b.rect.grow(120)) or b.type in ["teleferik", "teleferik_dag"]:
-			_draw_building(b)
+			downtown._draw_building(b)
 	town.draw_after_buildings()
 	if _mount:
 		for b in Map.MOUNTAIN_BUILDINGS:
-			_draw_building(b)
+			downtown._draw_building(b)
 	_draw_event_world()
 	_draw_weddings()
 	_draw_work_world()
@@ -2233,7 +2073,7 @@ func _draw() -> void:
 				items.append([s.pos.y, "susp", s])
 	if _fair:
 		for b in Map.FAIR_BUILDINGS + Map.ZOO_BUILDINGS + [Map.CINEMA]:
-			_draw_building(b)
+			downtown._draw_building(b)
 		for bt in Paint.st.get("bots", []):
 			items.append([float(bt.y), "pbot", bt])
 		for k in Map.ZOO_PENS:
@@ -2302,11 +2142,11 @@ func _draw() -> void:
 		elif it[1] == "ic":
 			_draw_icecream_cart(it[2])
 		elif it[1] == "bus":
-			_draw_bus(it[2][0], it[2][1])
+			downtown._draw_bus(it[2][0], it[2][1])
 		elif it[1] == "crane":
-			_draw_crane(it[2])
+			downtown._draw_crane(it[2])
 		elif it[1] == "clock":
-			_draw_clock_tower(it[2])
+			downtown._draw_clock_tower(it[2])
 		elif it[1] == "mp":
 			_draw_mpine(it[2])
 		elif it[1] == "spot":
@@ -2353,7 +2193,7 @@ func _draw() -> void:
 	adv.draw_overlay()
 	town.draw_overlay()
 	v20.draw_overlay()
-	_draw_placement_ghost()
+	rooms._draw_placement_ghost()
 	_draw_snow_fx()
 	_draw_nav()
 	labels.items = _label_queue
@@ -2383,49 +2223,7 @@ func _draw_tex_at(tex: Texture2D, foot: Vector2, height: float, modulate: Color 
 	var s := tex.get_size()
 	var w := s.x / s.y * height
 	draw_texture_rect(tex, Rect2(foot.x - w / 2.0, foot.y - height, w, height), false, modulate)
-	_queue_windows(tex, Rect2(foot.x - w / 2.0, foot.y - height, w, height))
-
-
-func _draw_roads() -> void:
-	var view := _view_rect().grow(60)
-	for r in Map.ROADS:
-		var sw: Rect2 = r.grow(10)
-		draw_rect(sw, Color("#a8acb3"))   # kaldırım
-		# kaldırım taşları (sadece görünen kısım)
-		var vr := sw.intersection(view)
-		if vr.has_area():
-			for x in range(int(vr.position.x / 24.0) * 24, int(vr.end.x), 24):
-				draw_line(Vector2(x, maxf(sw.position.y, vr.position.y)), Vector2(x, minf(sw.end.y, vr.end.y)), Color(0, 0, 0, 0.08), 1)
-			for y in range(int(vr.position.y / 24.0) * 24, int(vr.end.y), 24):
-				draw_line(Vector2(maxf(sw.position.x, vr.position.x), y), Vector2(minf(sw.end.x, vr.end.x), y), Color(0, 0, 0, 0.08), 1)
-	for r in Map.ROADS:
-		draw_rect(r.grow(2), Color("#6b7280"))   # bordür
-	for r in Map.ROADS:
-		draw_rect(r, Color("#3f4148"))
-		var vr2: Rect2 = r.intersection(view)
-		if vr2.has_area():
-			# asfalt dokusu (sabit desen)
-			for gx in range(int(vr2.position.x / 36.0) * 36, int(vr2.end.x), 36):
-				for gy in range(int(vr2.position.y / 36.0) * 36, int(vr2.end.y), 36):
-					var hsh := absi(gx * 92821 ^ gy * 68917)
-					var sp := Vector2(gx + hsh % 31, gy + (hsh / 31) % 31)
-					if r.has_point(sp):
-						FD.circle(self, sp, 1.6 + float(hsh % 3) * 0.5, Color(1, 1, 1, 0.05) if hsh % 2 == 0 else Color(0, 0, 0, 0.12))
-	# yaya geçitleri (kavşaklarda)
-	for zr in [Rect2(962, 506, 86, 22), Rect2(1058, 792, 22, 66), Rect2(938, 392, 22, 106)]:
-		var horiz: bool = zr.size.x > zr.size.y
-		for k in range(0, int(zr.size.x if horiz else zr.size.y), 12):
-			if horiz:
-				draw_rect(Rect2(zr.position.x + k, zr.position.y, 7, zr.size.y), Color(1, 1, 1, 0.75))
-			else:
-				draw_rect(Rect2(zr.position.x, zr.position.y + k, zr.size.x, 7), Color(1, 1, 1, 0.75))
-	var line := Color(1, 1, 1, 0.6)
-	for x in range(0, int(Map.WORLD.size.x), 70):
-		draw_rect(Rect2(x, 442, 34, 6), line)
-	for y in range(520, 1600, 70):
-		draw_rect(Rect2(1002, y, 6, 34), line)
-	for x in range(1070, int(Map.WORLD.size.x), 70):
-		draw_rect(Rect2(x, 822, 34, 6), line)
+	downtown._queue_windows(tex, Rect2(foot.x - w / 2.0, foot.y - height, w, height))
 
 
 func _ellipse(r: Rect2, n: int = 64) -> PackedVector2Array:
@@ -2435,112 +2233,6 @@ func _ellipse(r: Rect2, n: int = 64) -> PackedVector2Array:
 		var a := TAU * i / n
 		pts.append(c + Vector2(cos(a) * r.size.x / 2.0, sin(a) * r.size.y / 2.0))
 	return pts
-
-
-func _draw_lake() -> void:
-	draw_colored_polygon(_ellipse(Map.LAKE.grow(18)), Color("#d9c38c"))
-	draw_colored_polygon(_ellipse(Map.LAKE), Color("#2f7fc1"))
-	draw_colored_polygon(_ellipse(Map.LAKE.grow(-30)), Color("#2a78b8"))
-	var c := Map.LAKE.get_center()
-	var hs := Map.LAKE.size / 2.0 * Map.LAKE_DEEP_K
-	draw_colored_polygon(_ellipse(Rect2(c - hs, hs * 2.0)), Color("#1e5f99"))          # derin orta (kayıkla)
-	for i in 6:
-		var y := Map.LAKE.position.y + 160 + i * 90
-		var x := Map.LAKE.position.x + 180 + sin(_t + i) * 30.0
-		draw_arc(Vector2(x, y), 22, PI * 1.1, PI * 1.9, 8, Color(1, 1, 1, 0.35), 2)
-	for lp in [Vector2(260, 760), Vector2(300, 790), Vector2(560, 1330), Vector2(190, 1150)]:
-		FD.circle(self, lp, 13, Color("#3f9142"))
-		draw_colored_polygon(PackedVector2Array([lp, lp + Vector2(13, -4), lp + Vector2(13, 4)]), Color("#2f7fc1"))
-	FD.circle(self, Vector2(300, 784), 4, Color("#f9a8d4"))
-	var d := Map.DOCK
-	draw_rect(Rect2(d.position + Vector2(4, 6), d.size), Color(0, 0, 0, 0.25))
-	draw_rect(d, Color("#a0703c"))
-	for x in range(int(d.position.x), int(d.end.x), 20):
-		draw_line(Vector2(x, d.position.y), Vector2(x, d.end.y), Color("#6b4423"), 2)
-	draw_rect(d, Color("#232634"), false, 3)
-	for px in [d.position.x + 8, d.position.x + 70]:
-		FD.circle(self, Vector2(px, d.end.y + 2), 6, Color("#6b4423"))
-	_text(d.position + Vector2(0, -10), "İSKELE", 18, Color.WHITE, d.size.x)
-	_draw_moored_kayik()
-
-
-func _draw_building(b: Dictionary) -> void:
-	var r: Rect2 = b.rect
-	draw_rect(Rect2(r.position + Vector2(10, 14), r.size), Color(0, 0, 0, 0.22))
-	draw_texture_rect(BUILDING_TEX[b.type], r, false)
-	_shade_facade(r)
-	_queue_windows(BUILDING_TEX[b.type], r)
-	# Tabela SVG'de boş bırakıldı (eski binalarda y=86..118, yenilerde sign_y).
-	_text(r.position + Vector2(0, float(b.get("sign_y", 110))), U.upper_tr(b.label), 22, Color.WHITE, r.size.x)
-	if b.type in ["teleferik", "teleferik_dag"]:
-		_draw_cable(r, b.type == "teleferik")
-
-
-func _draw_plot(i: int) -> void:
-	var r := Map.plot_rect(i)
-	var p = Land.view[i] if i < Land.view.size() else {"owner": "", "level": 0, "price": Map.plot_price(i)}
-	var owner: String = p.owner
-	var c := r.get_center()
-	if owner == "":
-		draw_rect(r, Color("#b8a06a"))
-		for k in 6:
-			FD.circle(self, r.position + Vector2(30 + k * 41, 40 + (k * 53) % 110), 4, Color("#9c8655"))
-		draw_rect(r, Color("#f5f5f4"), false, 4)
-		_text(r.position + Vector2(10, 26), "#%d" % (i + 1), 18, Color.WHITE)
-		draw_rect(Rect2(c.x - 3, c.y - 6, 6, 46), Color("#5b3a1e"))
-		draw_rect(Rect2(c.x - 62, c.y - 46, 124, 44), Color("#fef3c7"))
-		draw_rect(Rect2(c.x - 62, c.y - 46, 124, 44), Color("#dc2626"), false, 3)
-		_text(Vector2(c.x - 62, c.y - 28), "SATILIK", 16, Color("#b91c1c"), 124, false)
-		_text(Vector2(c.x - 62, c.y - 9), U.money(int(p.price)), 14, Color("#111"), 124, false)
-		return
-	var col := U.name_color(owner)
-	draw_rect(r, Color("#7cb55a"))
-	draw_rect(Rect2(c.x - 14, c.y + 20, 28, r.end.y - c.y - 20), Color("#d6c7a1"))   # yürüme yolu
-	draw_rect(r, Color("#f5f5f4"), false, 4)
-	_text(r.position + Vector2(10, 26), "#%d" % (i + 1), 18, Color.WHITE)
-	var level := int(p.level)
-	if Farm.is_farm(p) and p.get("farm") is Dictionary:
-		_draw_farm(r, p)
-		level = -1
-	elif Farm.is_ranch(p):
-		_draw_ranch(r, p)
-		level = -1
-	if Biz.is_biz(p) and level >= 1:
-		var b: Dictionary = p.get("biz", {})
-		var heights := [0, 116, 126, 146]
-		_draw_tex_at(BIZ_TEX[level], Vector2(c.x, c.y + 54), heights[level], Land.TINTS[int(p.get("tint", 0)) % Land.TINTS.size()])
-		var open := int(b.get("stock", 0)) > 0
-		_text(Vector2(r.position.x, r.position.y + 26), "%s  %s" % [Biz.NAMES[level], "★%.1f" % float(b.get("rating", 3.0))], 15,
-			Color("#fde68a") if open else Color("#94a3b8"), r.size.x)
-		if not open:
-			_text(Vector2(r.position.x, c.y + 4), "KAPALI (malzeme yok)", 15, Color("#fca5a5"), r.size.x)
-		level = -1
-	if Yapilar.is_yapi(p) and level >= 1:          # 2.5: dükkân, otel, park
-		var k := str(p.kind)
-		var lv := clampi(level, 1, YAPI_TEX[k].size() - 1)
-		_draw_tex_at(YAPI_TEX[k][lv], Vector2(c.x, c.y + YAPI_FOOT[k][lv]), YAPI_H[k][lv], Land.TINTS[int(p.get("tint", 0)) % Land.TINTS.size()] if k != "park" else Color.WHITE)
-		var y: Dictionary = p.get("yapi", {})
-		var sub := ""
-		if k == "shop":
-			sub = "  stok %d" % int(y.get("stock", 0))
-		_text(Vector2(r.position.x, r.position.y + 26), Yapilar.name_of(p) + sub, 15, Color("#fde68a"), r.size.x)
-		if k == "shop" and int(y.get("stock", 0)) <= 0:
-			_text(Vector2(r.position.x, c.y + 4), "KAPALI (mal yok)", 15, Color("#fca5a5"), r.size.x)
-		level = -1
-	match level:
-		0:
-			_text(Vector2(r.position.x, c.y), "Boş arsa", 16, Color(1, 1, 1, 0.8), r.size.x)
-		1:
-			_draw_tex_at(PLOT_TEX[1], Vector2(c.x, c.y + 42), 120, Land.TINTS[int(p.get("tint", 0)) % Land.TINTS.size()])
-		2:
-			_draw_tex_at(PLOT_TEX[2], Vector2(c.x, c.y + 50), 130, Land.TINTS[int(p.get("tint", 0)) % Land.TINTS.size()])
-		3:
-			_draw_tex_at(PLOT_TEX[3], Vector2(c.x, c.y + 60), 158, Land.TINTS[int(p.get("tint", 0)) % Land.TINTS.size()])
-	# Sahip bayrağı
-	var fp := r.position + Vector2(r.size.x - 34, 14)
-	draw_rect(Rect2(fp, Vector2(3, 34)), Color("#374151"))
-	draw_colored_polygon(PackedVector2Array([fp + Vector2(3, 0), fp + Vector2(26, 7), fp + Vector2(3, 14)]), col)
-	_text(Vector2(r.position.x, r.end.y - 8), owner, 16, col.lightened(0.4), r.size.x)
 
 
 func _draw_nature(n: Array) -> void:
@@ -2570,379 +2262,6 @@ func _draw_nature(n: Array) -> void:
 		draw_set_transform(p + Vector2(0, -h * 0.82), 0, Vector2(1, 0.45))
 		FD.circle(self, Vector2.ZERO, h * 0.22, Color(1, 1, 1, 0.9))     # karlı tepe
 		draw_set_transform(Vector2.ZERO)
-
-
-func _draw_beach() -> void:
-	var b := Map.BEACH
-	draw_rect(Rect2(b.position.x, b.position.y - 10, b.size.x, 14), Color("#c9b57e"))   # çimden kuma geçiş
-	draw_rect(Rect2(b.position, Vector2(b.size.x, b.size.y + 40)), Color("#f0dba5"))
-	for i in 160:
-		var x := float((i * 397) % int(Map.WORLD.size.x))
-		var y := b.position.y + 10 + float((i * 211) % int(b.size.y - 20))
-		FD.circle(self, Vector2(x, y), 1.6, Color("#d8c08a"))
-	# deniz
-	var sea := Map.SEA
-	draw_rect(Rect2(sea.position.x, sea.position.y - 10, sea.size.x, sea.size.y + 10), Color("#1f78b8"))
-	var shallow := PackedVector2Array()
-	var foam := PackedVector2Array()
-	var n := int(Map.WORLD.size.x / 40.0)
-	for i in n + 1:
-		var x := i * 40.0
-		var y := sea.position.y + sin(x / 60.0) * 6.0 + sin(x / 90.0 + _t * 1.3) * 5.0
-		foam.append(Vector2(x, y))
-		shallow.append(Vector2(x, y))
-	for i in range(n, -1, -1):
-		shallow.append(Vector2(i * 40.0, sea.position.y + 70 + sin(i * 0.7 + _t * 0.8) * 8.0))
-	draw_colored_polygon(shallow, Color("#4fb0dd"))
-	draw_polyline(foam, Color(1, 1, 1, 0.85), 5)
-	# derin deniz (sadece tekneyle): koyu mavi, sınırda şamandıra sırası
-	var deep_poly := PackedVector2Array()
-	for i in n + 1:
-		deep_poly.append(Vector2(i * 40.0, Map.DEEP_Y + sin(i * 0.5 + _t * 0.6) * 10.0))
-	deep_poly.append(Vector2(Map.WORLD.size.x, Map.SOUTH_COAST_Y))
-	deep_poly.append(Vector2(0, Map.SOUTH_COAST_Y))
-	draw_colored_polygon(deep_poly, Color("#165d94"))
-	for x in range(60, int(Map.WORLD.size.x), 180):
-		var by := Map.DEEP_Y + sin(_t * 1.5 + x) * 3.0
-		FD.circle(self, Vector2(x, by), 7, Color("#f97316"))
-		FD.circle(self, Vector2(x, by - 3), 3, Color("#ffffff"))
-	_text(Vector2(80, Map.DEEP_Y - 18), "AÇIK DENİZ — sadece tekneyle", 14, Color(1, 1, 1, 0.8))
-	for i in 70:
-		var sp := Vector2(float((i * 571) % int(Map.WORLD.size.x)), sea.position.y + 100 + float((i * 137) % int(sea.size.y - 120)))
-		var a := 0.25 + 0.25 * sin(_t * 2.0 + i)
-		draw_line(sp, sp + Vector2(14, 0), Color(1, 1, 1, a), 2)
-	_draw_island()
-	_draw_south()
-	# iskeleye bağlı kiralık tekneler (dalgada sallanır) ve kiralama tabelası
-	for k in Map.MOORED_BOATS.size():
-		var bp: Vector2 = Map.MOORED_BOATS[k] + Vector2(0, sin(_t * 1.2 + k) * 3.0)
-		draw_line(bp + Vector2(-50, -6), Vector2(Map.PIER.end.x, bp.y - 10), Color("#a16207"), 2)    # halat
-		draw_set_transform(bp, sin(_t * 0.9 + k) * 0.04, Vector2.ONE)
-		draw_texture_rect(BOAT_TEX, Rect2(-62, -36, 150, 64), false)
-		draw_set_transform(Vector2.ZERO)
-	var rs: Vector2 = Map.BOAT_RENT_SPOT + Vector2(-70, -10)
-	draw_rect(Rect2(rs.x - 3, rs.y - 70, 6, 70), Color("#5b3a1e"))
-	draw_rect(Rect2(rs.x - 64, rs.y - 110, 128, 46), Color("#0369a1"))
-	draw_rect(Rect2(rs.x - 64, rs.y - 110, 128, 46), Color("#f8fafc"), false, 3)
-	_text(Vector2(rs.x - 64, rs.y - 92), "TEKNE KİRALAMA", 13, Color.WHITE, 128, false)
-	_text(Vector2(rs.x - 64, rs.y - 74), "%s / %d dk" % [U.money(Garage.RENT_PRICE), int(Garage.RENT_SECONDS / 60.0)], 12, Color("#fde68a"), 128, false)
-	# iskele
-	var pr := Map.PIER
-	for y in range(int(Map.SEA.position.y) + 10, int(pr.end.y), 60):
-		draw_rect(Rect2(pr.position.x - 6, y, 10, 22), Color("#5b3a1e"))
-		draw_rect(Rect2(pr.end.x - 4, y, 10, 22), Color("#5b3a1e"))
-	draw_rect(Rect2(pr.position + Vector2(5, 8), pr.size), Color(0, 0, 0, 0.2))
-	draw_rect(pr, Color("#a0703c"))
-	for y in range(int(pr.position.y), int(pr.end.y), 18):
-		draw_line(Vector2(pr.position.x, y), Vector2(pr.end.x, y), Color("#6b4423"), 2)
-	draw_rect(pr, Color("#232634"), false, 3)
-	_text(Vector2(pr.position.x - 60, pr.end.y + 24), "DENİZ İSKELESİ", 16, Color.WHITE, pr.size.x + 120)
-
-
-## 1.0: Sanayi/Liman bölgesi: rıhtım, yol, konteynerler, vinçler, liman ve feribot iskeleleri, feribot.
-func _draw_south() -> void:
-	var vsize := get_viewport_rect().size / camera.zoom
-	var view := Rect2(camera.get_screen_center_position() - vsize / 2.0, vsize).grow(300)
-	# feribot iskelesi (şehir) her zaman
-	var fp: Rect2 = Map.FERRY_PIER
-	if view.intersects(fp):
-		draw_rect(Rect2(fp.position + Vector2(5, 6), fp.size), Color(0, 0, 0, 0.2))
-		draw_rect(fp, Color("#78716c"))
-		for y in range(int(fp.position.y), int(fp.end.y), 18):
-			draw_line(Vector2(fp.position.x, y), Vector2(fp.end.x, y), Color("#57534e"), 2)
-		draw_rect(fp, Color("#232634"), false, 3)
-		_text(Vector2(fp.position.x - 60, fp.end.y + 24), "FERİBOT İSKELESİ", 15, Color.WHITE, fp.size.x + 120)
-	# feribot gemisi
-	var fr := Map.ferry_at(Land.server_now())
-	var fpos: Vector2 = fr[0]
-	if view.has_point(fpos):
-		var ang := Vector2(fr[1]).angle()
-		var bob := sin(_t * 1.4) * 2.0
-		draw_set_transform(fpos + Vector2(6, 10 + bob), ang, Vector2.ONE)
-		draw_rect(Rect2(-90, -30, 180, 60), Color(0, 0, 0, 0.25))
-		draw_set_transform(fpos + Vector2(0, bob), ang, Vector2.ONE)
-		draw_colored_polygon(PackedVector2Array([Vector2(-90, -30), Vector2(70, -30), Vector2(100, 0), Vector2(70, 30), Vector2(-90, 30)]), Color("#f8fafc"))
-		draw_rect(Rect2(-90, -30, 190, 8), Color("#1e3a8a"))
-		draw_rect(Rect2(-60, -18, 100, 36), Color("#e2e8f0"))
-		for k in 5:
-			draw_rect(Rect2(-54 + k * 19, -12, 12, 10), Color("#7dd3fc"))
-		draw_rect(Rect2(-10, -26, 16, 24), Color("#dc2626"))
-		draw_set_transform(Vector2.ZERO)
-		_text(fpos + Vector2(-60, -48), "FERİBOT", 13, Color("#bfdbfe"), 120)
-	var sy := Map.SOUTH_COAST_Y
-	if view.end.y < sy - 200:
-		return
-	# kara ve rıhtım
-	var coast := PackedVector2Array()
-	var n := int(Map.WORLD.size.x / 40.0)
-	for i in n + 1:
-		coast.append(Vector2(i * 40.0, sy + sin(i * 40.0 / 70.0) * 6.0))
-	coast.append(Vector2(Map.WORLD.size.x, Map.WORLD.end.y))
-	coast.append(Vector2(0, Map.WORLD.end.y))
-	draw_colored_polygon(coast, Color("#a8a29e"))
-	draw_rect(Rect2(0, sy + 90, Map.WORLD.size.x, Map.WORLD.end.y - sy - 90), GRASS.get(Env.season, GRASS.spring).darkened(0.1))
-	draw_rect(Rect2(0, sy + 4, Map.WORLD.size.x, 86), Color("#9ca3af"))                   # beton rıhtım
-	for x in range(0, int(Map.WORLD.size.x), 60):
-		draw_line(Vector2(x, sy + 4), Vector2(x, sy + 90), Color("#8b949e"), 1)
-	draw_line(Vector2(0, sy + 6), Vector2(Map.WORLD.size.x, sy + 6), Color("#facc15"), 3)
-	var r: Rect2 = Map.PORT_ROAD
-	draw_rect(r.grow(6), Color("#9ca3af"))
-	draw_rect(r, Color("#3f4148"))
-	for x in range(0, int(Map.WORLD.size.x), 70):
-		draw_rect(Rect2(x, r.get_center().y - 3, 34, 6), Color(1, 1, 1, 0.6))
-	# liman iskelesi
-	var pp: Rect2 = Map.PORT_PIER
-	draw_rect(pp, Color("#78716c"))
-	for y in range(int(pp.position.y), int(pp.end.y), 18):
-		draw_line(Vector2(pp.position.x, y), Vector2(pp.end.x, y), Color("#57534e"), 2)
-	draw_rect(pp, Color("#232634"), false, 3)
-	_text(Vector2(pp.position.x - 70, pp.position.y - 12), "LİMAN İSKELESİ (FERİBOT)", 14, Color.WHITE, pp.size.x + 140)
-	# konteyner sahası
-	var cy: Rect2 = Map.CONTAINER_YARD
-	var cols := [Color("#dc2626"), Color("#2563eb"), Color("#16a34a"), Color("#f59e0b"), Color("#7c3aed"), Color("#0891b2")]
-	for row in 3:
-		for k in 8:
-			var c := Rect2(cy.position.x + k * 145, cy.position.y + row * 100, 130, 80)
-			var col: Color = cols[(row * 3 + k * 5) % cols.size()]
-			draw_rect(Rect2(c.position + Vector2(4, 6), c.size), Color(0, 0, 0, 0.25))
-			draw_rect(c, col)
-			for x in range(int(c.position.x) + 8, int(c.end.x), 12):
-				draw_line(Vector2(x, c.position.y + 4), Vector2(x, c.end.y - 4), col.darkened(0.25), 2)
-			draw_rect(c, col.darkened(0.45), false, 2)
-	_text(Vector2(cy.position.x, cy.position.y - 12), "KONTEYNER SAHASI", 16, Color("#fde68a"), cy.size.x)
-	_text(Vector2(0, sy + 52), "SANAYİ LİMANI", 26, Color(1, 1, 1, 0.85), Map.WORLD.size.x)
-
-
-func _draw_crane(base: Vector2) -> void:
-	var swing := sin(_t * 0.3 + base.x) * 30.0
-	for dx in [-30, 30]:
-		draw_line(base + Vector2(dx, 0), base + Vector2(dx * 0.4, -170), Color("#f59e0b"), 6)
-	draw_rect(Rect2(base.x - 40, base.y - 6, 80, 12), Color("#78350f"))
-	draw_line(base + Vector2(-70, -170), base + Vector2(150, -170), Color("#f59e0b"), 8)
-	draw_rect(Rect2(base.x - 16, base.y - 196, 32, 26), Color("#fbbf24"))
-	var hook := base + Vector2(80 + swing, -170)
-	draw_line(hook, hook + Vector2(0, 90), Color("#374151"), 2)
-	draw_rect(Rect2(hook.x - 30, hook.y + 90, 60, 34), Color("#2563eb"))
-
-
-## Martı Adası: kumsal, çim, iskele, deniz feneri (gece döner ışık).
-func _draw_island() -> void:
-	var r := Map.ISLAND
-	var vsize := get_viewport_rect().size / camera.zoom
-	if not Rect2(camera.get_screen_center_position() - vsize / 2.0, vsize).grow(400).intersects(r.grow(200)):
-		return
-	draw_colored_polygon(_ellipse(r.grow(26)), Color("#4fb0dd"))         # sığ su
-	draw_colored_polygon(_ellipse(r.grow(8)), Color(1, 1, 1, 0.5))       # köpük
-	draw_colored_polygon(_ellipse(r), Color("#f0dba5"))
-	draw_colored_polygon(_ellipse(r.grow(-60)), GRASS.get(Env.season, GRASS.spring))
-	var pr := Map.ISLAND_PIER
-	draw_rect(Rect2(pr.position + Vector2(5, 6), pr.size), Color(0, 0, 0, 0.2))
-	draw_rect(pr, Color("#a0703c"))
-	for y in range(int(pr.position.y), int(pr.end.y), 16):
-		draw_line(Vector2(pr.position.x, y), Vector2(pr.end.x, y), Color("#6b4423"), 2)
-	draw_rect(pr, Color("#232634"), false, 3)
-	_text(Vector2(r.position.x, r.get_center().y + 10), "MARTI ADASI", 22, Color(1, 1, 1, 0.9), r.size.x)
-	# deniz feneri
-	var l := Map.LIGHTHOUSE
-	draw_set_transform(l + Vector2(0, 6), 0, Vector2(1, 0.35))
-	FD.circle(self, Vector2.ZERO, 30, Color(0, 0, 0, 0.25))
-	draw_set_transform(Vector2.ZERO)
-	draw_colored_polygon(PackedVector2Array([l + Vector2(-24, 0), l + Vector2(24, 0), l + Vector2(14, -120), l + Vector2(-14, -120)]), Color("#f8fafc"))
-	for k in 3:
-		var y0 := -20.0 - k * 36.0
-		var w0 := 24.0 - (k * 36.0 + 20.0) / 120.0 * 10.0
-		draw_colored_polygon(PackedVector2Array([l + Vector2(-w0, y0), l + Vector2(w0, y0), l + Vector2(w0 - 1.5, y0 - 14), l + Vector2(-w0 + 1.5, y0 - 14)]), Color("#dc2626"))
-	draw_rect(Rect2(l.x - 18, l.y - 140, 36, 22), Color("#334155"))
-	draw_rect(Rect2(l.x - 12, l.y - 136, 24, 14), Color("#fde68a") if Env.darkness() > 0.2 else Color("#bae6fd"))
-	draw_colored_polygon(PackedVector2Array([l + Vector2(-22, -140), l + Vector2(22, -140), l + Vector2(0, -160)]), Color("#991b1b"))
-	if Env.darkness() > 0.2:
-		var ang := _t * 0.9
-		var src := l + Vector2(0, -129)
-		var dir := Vector2(cos(ang), sin(ang) * 0.45)
-		var side := dir.orthogonal() * 0.18
-		draw_colored_polygon(PackedVector2Array([src, src + (dir + side) * 420.0, src + (dir - side) * 420.0]), Color(1, 0.95, 0.7, 0.18 * Env.darkness()))
-	_text(l + Vector2(-80, -176), "DENİZ FENERİ", 13, Color("#fde68a"), 160)
-
-
-## Ekranda görünen ev içlerini çiz (oda, duvar, kapı, mobilyalar).
-func _draw_interiors() -> void:
-	var vsize := get_viewport_rect().size / camera.zoom
-	var view := Rect2(camera.get_screen_center_position() - vsize / 2.0, vsize).grow(200)
-	for i in Land.view.size():
-		var p: Dictionary = Land.view[i]
-		var lvl := int(p.level)
-		if lvl < 1 or str(p.get("kind", "home")) != "home":
-			continue
-		var r := Map.interior_rect(i, lvl)
-		if not view.intersects(r):
-			continue
-		draw_rect(r.grow(28), Color("#3f2d22"))                # duvarlar
-		draw_rect(r, Color("#c9a271"))                         # parke
-		var off := 0
-		for y in range(int(r.position.y), int(r.end.y), 24):
-			draw_line(Vector2(r.position.x, y), Vector2(r.end.x, y), Color("#b38b5d"), 1)
-			for x in range(int(r.position.x) + off, int(r.end.x), 96):
-				draw_line(Vector2(x, y), Vector2(x, y + 24), Color("#b38b5d"), 1)
-			off = 48 - off
-		draw_rect(Rect2(r.position.x, r.position.y - 28, r.size.x, 28), Color("#e9dcc6"))   # arka duvar
-		for wx in range(int(r.position.x) + 60, int(r.end.x) - 60, 200):
-			draw_rect(Rect2(wx, r.position.y - 24, 60, 20), Color("#93c5fd") if Env.darkness() < 0.5 else Color("#1e293b"))
-		var door := Map.interior_door(i, lvl)
-		draw_rect(Rect2(door.position.x, r.end.y - 6, door.size.x, 34), Color("#7c4a1e"))
-		draw_rect(Rect2(door.position.x + 8, r.end.y - 30, door.size.x - 16, 24), Color("#9f1239"))   # paspas
-		_text(Vector2(r.position.x, r.position.y - 36), "%s'in evi%s" % [p.owner, "  (kapı açık)" if p.get("door_open", false) else ""], 18, Color.WHITE, r.size.x)
-		if Party.is_party(p, Land.server_now()):
-			for k in 10:
-				var lp := r.position + Vector2(fposmod(k * 151.0 + _t * (60.0 + k * 9.0), r.size.x), fposmod(k * 97.0 + _t * (45.0 + k * 7.0), r.size.y))
-				FD.circle(self, lp, 34, Color.from_hsv(fmod(_t * 0.3 + k * 0.1, 1.0), 0.8, 1.0, 0.18))
-			_text(Vector2(r.position.x, r.position.y - 58), "♪ PARTİ ♪", 18, Color("#f9a8d4"), r.size.x)
-		var furn: Array = p.get("furniture", [])
-		for floor_pass in [true, false]:
-			for f in furn:
-				if bool(Homes.FURNITURE[f.k].get("floor", false)) == floor_pass:
-					draw_texture_rect(furn_tex[f.k], Homes.furniture_rect(i, lvl, f), false)
-
-
-## Tarla: çit, korkuluk ve 6 tarh (ekinler büyüme durumuna göre).
-func _draw_farm(r: Rect2, p: Dictionary) -> void:
-	draw_rect(r.grow(-6), Color("#a47148"))
-	var now := Land.server_now()
-	var bw := 70.0
-	var bh := 52.0
-	var x0 := r.position.x + (r.size.x - 3 * bw - 2 * 12.0) / 2.0
-	for k in Farm.BEDS:
-		var b: Dictionary = p.farm.beds[k]
-		var br := Rect2(x0 + (k % 3) * (bw + 12.0), r.position.y + 42 + int(k / 3.0) * (bh + 10.0), bw, bh)
-		var st: Array = Farm.bed_state(b, now)
-		draw_rect(br, Color("#5b3a1e") if b.get("w", false) else Color("#7c4f2a"))
-		for fy in range(int(br.position.y) + 9, int(br.end.y), 13):
-			draw_line(Vector2(br.position.x + 3, fy), Vector2(br.end.x - 3, fy), Color(0, 0, 0, 0.18), 2)
-		if st[0] == "empty":
-			continue
-		var crop: Dictionary = Farm.CROPS.get(str(b.c), {})
-		var fruit := Color(crop.get("color", "#22c55e"))
-		for j in 6:
-			var c := br.position + Vector2(12 + (j % 3) * 23, 14 + int(j / 3.0) * 24)
-			match st[0]:
-				"growing":
-					var g: float = st[1]
-					if g < 0.35:
-						FD.circle(self, c, 2.5, Color("#86efac"))
-						draw_line(c, c + Vector2(-3, -4), Color("#4ade80"), 2)
-					else:
-						var leaf := Color("#65a30d") if not b.get("dmg", false) else Color("#a16207")
-						FD.circle(self, c, 4.0 + 5.0 * g, leaf)
-						FD.circle(self, c + Vector2(-3, -2), 2.5 + 3.0 * g, leaf.lightened(0.2))
-				"ready":
-					if b.c == "bugday":
-						for dx in [-5, 0, 5]:
-							draw_line(c + Vector2(dx, 6), c + Vector2(dx, -9), Color("#ca8a04"), 2)
-							FD.circle(self, c + Vector2(dx, -10), 2.5, fruit)
-					else:
-						FD.circle(self, c, 9.0, Color("#4d7c0f"))
-						var fr := 6.0 if b.c in ["kabak", "karpuz"] else 3.0
-						FD.circle(self, c + Vector2(2, 2), fr, fruit)
-						if fr < 5.0:
-							FD.circle(self, c + Vector2(-4, -1), fr, fruit)
-				"rotten":
-					FD.circle(self, c, 6.0, Color("#57534e"))
-		if st[0] == "ready":
-			var bob := sin(_t * 3.0 + k) * 2.0
-			FD.circle(self, br.position + Vector2(bw - 8, 6 + bob), 5, Color("#facc15"))
-	# çit
-	var fence := Color("#78350f")
-	draw_rect(r.grow(-4), fence, false, 3)
-	for x in range(int(r.position.x) + 4, int(r.end.x), 26):
-		draw_rect(Rect2(x - 2, r.position.y, 4, 10), fence)
-		draw_rect(Rect2(x - 2, r.end.y - 10, 4, 10), fence)
-	# korkuluk
-	var sc := r.position + Vector2(r.size.x - 70, 22)
-	draw_line(sc + Vector2(0, -8), sc + Vector2(0, 18), Color("#5b3a1e"), 3)
-	draw_line(sc + Vector2(-12, 0), sc + Vector2(12, 0), Color("#5b3a1e"), 3)
-	FD.circle(self, sc + Vector2(0, -10), 5, Color("#fde68a"))
-	draw_rect(Rect2(sc.x - 7, sc.y - 18, 14, 4), Color("#92400e"))
-
-
-## Ahır: kırmızı ambar, çitli ağıl, dolaşan hayvanlar (konumlar zamana göre, herkeste aynı).
-func _draw_ranch(r: Rect2, p: Dictionary) -> void:
-	draw_rect(r.grow(-6), Color("#86a35f"))
-	var bx := Rect2(r.position.x + 14, r.position.y + 34, 92, 74)
-	draw_rect(Rect2(bx.position + Vector2(4, 6), bx.size), Color(0, 0, 0, 0.2))
-	draw_rect(bx, Color("#b91c1c"))
-	draw_colored_polygon(PackedVector2Array([bx.position + Vector2(-6, 0), bx.position + Vector2(bx.size.x + 6, 0), bx.position + Vector2(bx.size.x / 2, -26)]), Color("#7f1d1d"))
-	draw_rect(Rect2(bx.position.x + 30, bx.end.y - 40, 32, 40), Color("#fef3c7"))
-	draw_line(bx.position + Vector2(30, bx.size.y - 40), bx.position + Vector2(62, bx.size.y), Color("#b91c1c"), 3)
-	draw_line(bx.position + Vector2(62, bx.size.y - 40), bx.position + Vector2(30, bx.size.y), Color("#b91c1c"), 3)
-	var pen := Rect2(r.position.x + 120, r.position.y + 40, r.size.x - 134, r.size.y - 56)
-	draw_rect(pen, Color("#a3b86c"))
-	draw_rect(pen, Color("#78350f"), false, 3)
-	for x in range(int(pen.position.x), int(pen.end.x), 22):
-		draw_line(Vector2(x, pen.position.y - 6), Vector2(x, pen.position.y + 4), Color("#78350f"), 2)
-	var animals: Array = p.get("ranch", {}).get("animals", [])
-	var now := Land.server_now()
-	for k in animals.size():
-		var a: Dictionary = animals[k]
-		var seed_v := float(k * 37 + int(r.position.x))
-		var ap := pen.position + Vector2(18 + fposmod(seed_v * 13.0 + sin(_t * 0.4 + k) * 30.0, pen.size.x - 36), 16 + fposmod(seed_v * 7.0 + cos(_t * 0.3 + k * 2.0) * 18.0, pen.size.y - 30))
-		var hungry := float(a.fed) < now
-		match str(a.k):
-			"chicken":
-				FD.circle(self, ap, 6, Color("#f8fafc"))
-				FD.circle(self, ap + Vector2(5, -5), 3.5, Color("#f8fafc"))
-				FD.circle(self, ap + Vector2(6, -8), 1.6, Color("#ef4444"))
-				draw_colored_polygon(PackedVector2Array([ap + Vector2(8, -5), ap + Vector2(11, -4), ap + Vector2(8, -3)]), Color("#f59e0b"))
-			"cow":
-				draw_rect(Rect2(ap - Vector2(13, 8), Vector2(26, 15)), Color("#f8fafc"))
-				FD.circle(self, ap + Vector2(-5, -2), 4, Color("#111827"))
-				FD.circle(self, ap + Vector2(6, 3), 3, Color("#111827"))
-				draw_rect(Rect2(ap + Vector2(12, -10), Vector2(9, 9)), Color("#f8fafc"))
-				FD.circle(self, ap + Vector2(18, -4), 2.5, Color("#fda4af"))
-				for lx in [-10, -4, 6, 11]:
-					draw_line(ap + Vector2(lx, 7), ap + Vector2(lx, 12), Color("#111827"), 2)
-			"sheep":
-				for c in [Vector2(-6, 0), Vector2(0, -3), Vector2(6, 0), Vector2(0, 3)]:
-					FD.circle(self, ap + c, 6, Color("#f5f5f4"))
-				FD.circle(self, ap + Vector2(10, -3), 4, Color("#44403c"))
-		if hungry:
-			_text(ap + Vector2(-20, -16), "!", 14, Color("#fca5a5"), 40)
-		elif Farm.animal_ready(a, now) > 0:
-			FD.circle(self, ap + Vector2(0, -16 + sin(_t * 3.0 + k) * 2.0), 3.5, Color("#facc15"))
-	_text(Vector2(r.position.x, r.position.y + 26), "AHIR", 15, Color("#fde68a"), r.size.x)
-
-
-## Yarış pisti: damalı başlangıç çizgisi, hakem bayrağı; yarıştayken sıradaki kontrol noktası.
-func _draw_race_track() -> void:
-	var st := Map.RACE_START
-	for row in 11:
-		for col in 2:
-			var c := Color.WHITE if (row + col) % 2 == 0 else Color("#111827")
-			draw_rect(Rect2(st.x - 10 + col * 10, 390 + row * 10, 10, 10), c)
-	var f := Map.RACE_FLAG
-	draw_rect(Rect2(f.x - 2, f.y - 50, 4, 52), Color("#374151"))
-	for row in 3:
-		for col in 4:
-			draw_rect(Rect2(f.x + 2 + col * 7, f.y - 50 + row * 7, 7, 7), Color.WHITE if (row + col) % 2 == 0 else Color("#111827"))
-	_text(f + Vector2(-80, -58), "YARIŞ PİSTİ", 15, Color("#fde68a"), 160)
-	var r := Events.race
-	var racing := str(r.get("state", "")) in ["countdown", "running"]
-	for k in Map.RACE_CPS.size() - 1:
-		var cp: Vector2 = Map.RACE_CPS[k]
-		var active := racing and int(r.get("next", 0)) == k
-		var a := 0.35 + 0.25 * sin(_t * 5.0) if active else 0.15
-		draw_arc(cp, Map.RACE_CP_RADIUS * (0.9 if active else 0.5), 0, TAU, 48, Color(1, 0.8, 0.1, a), 6 if active else 3)
-		FD.circle(self, cp + Vector2(-26, 0), 6, Color("#f97316"))
-		FD.circle(self, cp + Vector2(26, 0), 6, Color("#f97316"))
-		if active:
-			_text(cp + Vector2(-80, -Map.RACE_CP_RADIUS - 6), "KONTROL %d" % (k + 1), 18, Color("#facc15"), 160)
-	if racing:
-		var nxt: Vector2 = Map.RACE_CPS[int(r.get("next", 0))]
-		if int(r.get("next", 0)) == Map.RACE_CPS.size() - 1:
-			_text(nxt + Vector2(-80, -70), "BİTİŞ", 22, Color("#facc15"), 160)
-		var dir := (nxt - my_pos)
-		if dir.length() > 160.0:
-			var tip := my_pos + dir.normalized() * 70.0
-			var side := dir.normalized().orthogonal() * 12.0
-			draw_colored_polygon(PackedVector2Array([tip + dir.normalized() * 20.0, tip + side, tip - side]), Color(1, 0.8, 0.1, 0.9))
 
 
 ## Etkinliklere göre dünya süsleri: hazine arama alanı ve sandık, festival bayrakları ve konfeti.
@@ -3036,26 +2355,6 @@ func _draw_seabed() -> void:
 	for k in 14:
 		var bp := Vector2(b.position.x + fmod(k * 211.0, b.size.x), b.end.y - fmod(_t * 60.0 + k * 77.0, b.size.y))
 		draw_arc(bp, 3 + k % 3, 0, TAU, 10, Color(1, 1, 1, 0.35), 1.2)
-
-
-## Hapishane koğuşu (harita dışında).
-func _draw_jail() -> void:
-	var j := Map.JAIL
-	var vsize := get_viewport_rect().size / camera.zoom
-	if not Rect2(camera.get_screen_center_position() - vsize / 2.0, vsize).grow(200).intersects(j):
-		return
-	draw_rect(j.grow(28), Color("#1f2937"))
-	draw_rect(j, Color("#6b7280"))
-	for x in range(int(j.position.x), int(j.end.x), 48):
-		draw_line(Vector2(x, j.position.y), Vector2(x, j.end.y), Color("#4b5563"), 1)
-	for y in range(int(j.position.y), int(j.end.y), 48):
-		draw_line(Vector2(j.position.x, y), Vector2(j.end.x, y), Color("#4b5563"), 1)
-	for x in range(int(j.position.x) + 10, int(j.end.x), 22):
-		draw_rect(Rect2(x, j.position.y - 28, 6, 36), Color("#9ca3af"))      # parmaklıklar
-	for k in 4:
-		draw_rect(Rect2(j.position.x + 60 + k * 200, j.end.y - 70, 120, 34), Color("#78350f"))   # sıralar
-	draw_rect(Rect2(j.end.x - 70, j.position.y + 30, 40, 40), Color("#e5e7eb"))
-	_text(Vector2(j.position.x, j.position.y - 36), "HAPİSHANE — süren dolunca serbest kalırsın", 18, Color("#fca5a5"), j.size.x)
 
 
 ## Hazine sandığı (ağaçlarla birlikte y'ye göre sıralanarak çizilir).
@@ -3256,19 +2555,6 @@ func _draw_pet(st: Dictionary, pet: Dictionary) -> void:
 	draw_set_transform(Vector2.ZERO)
 	if not boat:            # teknede adı sahibininkiyle çakışmasın
 		_text(p + Vector2(-60, -30 + lift), pet.name, 12, Color("#e0f2fe") if pet.get("happy", true) else Color("#94a3b8"), 120)
-
-
-func _draw_placement_ghost() -> void:
-	if placing == "" or _room < 0:
-		return
-	var lvl := int(Land.view[_room].level)
-	var t := _mouse_tile()
-	var sz: Vector2i = Homes.FURNITURE[placing].size
-	var f := {"k": placing, "x": t.x - int(sz.x / 2.0), "y": t.y - int(sz.y / 2.0)}
-	var fr := Homes.furniture_rect(_room, lvl, f)
-	var ok := Map.interior_rect(_room, lvl).encloses(fr)
-	draw_texture_rect(furn_tex[placing], fr, false, Color(1, 1, 1, 0.6))
-	draw_rect(fr, Color("#22c55e") if ok else Color("#ef4444"), false, 3)
 
 
 ## 2.1: araç gövdesinin ekranda görünen açısı yöne doğru yumuşakça döner (ani 90° dönüş yok).
@@ -3828,7 +3114,6 @@ func _draw_cable(r: Rect2, city: bool) -> void:
 		draw_rect(Rect2(c.x - 12, c.y + 18, 24, 9), Color(0.73, 0.9, 0.99, al))
 
 
-
 # ================================================================== 1.3: animasyon efektleri
 
 func add_fx(k: String, pos: Vector2, dur: float, d: Dictionary = {}) -> void:
@@ -4054,7 +3339,6 @@ func _draw_star(c: Vector2, r: float, col: Color) -> void:
 		var a := -PI / 2.0 + j * PI / 5.0
 		pts.append(c + Vector2(cos(a), sin(a)) * (r if j % 2 == 0 else r * 0.45))
 	draw_colored_polygon(pts, col)
-
 
 
 # ================================================================== 1.3: telefon, takas, at, hipodrom, kamp, fotoğraf
@@ -4493,7 +3777,6 @@ func _take_photo() -> void:
 	hud.show_toast("Fotoğraf albüme kaydedildi (Telefon → Albüm).")
 
 
-
 # ================================================================== 1.4: fuar, havalimanı, dedektif, okul
 
 ## Çarpışan araba: ataletli sürüş, duvardan ve diğer arabalardan seker; çarptığını sunucuya bildirir.
@@ -4704,35 +3987,6 @@ func _draw_suspect(s: Dictionary) -> void:
 		_text(p + Vector2(-10, -64), "?", 14, Color.WHITE, 20, false)
 
 
-## Şehirdeki 1.4 eklentileri: servis durağı, dedektif ve açık vakanın ipuçları.
-func _draw_city_extras() -> void:
-	var sp: Vector2 = Map.SHUTTLE_CITY
-	draw_rect(Rect2(sp.x - 3, sp.y - 64, 6, 64), Color("#374151"))
-	draw_rect(Rect2(sp.x - 34, sp.y - 92, 68, 30), Color("#7c3aed"))
-	_text(Vector2(sp.x - 70, sp.y - 72), "LUNAPARK ✈", 12, Color.WHITE, 140, false)
-	var d: Vector2 = Map.DETECTIVE
-	draw_set_transform(d + Vector2(0, 10), 0, Vector2(1, 0.4))
-	FD.circle(self, Vector2.ZERO, 15, Color(0, 0, 0, 0.25))
-	draw_set_transform(Vector2.ZERO)
-	Avatar.draw(self, d, {"skin": 2, "hair": 4, "hair_color": 0, "shirt": 11, "pants": 0}, _facing_of(my_pos - d) if my_pos.distance_to(d) < 160 else "down", 0)
-	draw_rect(Rect2(d.x - 15, d.y - 52, 30, 6), Color("#78350f"))       # şapka
-	draw_rect(Rect2(d.x - 9, d.y - 62, 18, 11), Color("#78350f"))
-	_text(d + Vector2(-100, -76), "Dedektif Ferhat", 15, Color("#fde68a"), 200)
-	if Detective.active_case().is_empty() and Detective.state.get("solved", []).size() < Detective.CASES.size():
-		FD.circle(self, d + Vector2(0, -94), 11, Color("#facc15"))
-		_text(d + Vector2(-10, -86), "!", 15, Color("#111827"), 20, false)
-	var cs := Detective.active_case()
-	for cl in cs.get("clues", []):
-		if Detective.has_clue(cl.id):
-			continue
-		var cp: Vector2 = cl.pos
-		for k in 4:
-			var a := _t * 2.0 + k * TAU / 4.0
-			FD.circle(self, cp + Vector2(cos(a), sin(a) * 0.5) * 16.0, 2.5, Color(1.0, 0.9, 0.3, 0.9))
-		FD.circle(self, cp, 9, Color(1.0, 0.85, 0.2, 0.35 + 0.25 * sin(_t * 4.0)))
-		_text(cp + Vector2(-10, -26), "?", 16, Color("#fde68a"), 20)
-
-
 func _draw_fair() -> void:
 	var b: Rect2 = Map.FAIR
 	var vsize := get_viewport_rect().size / camera.zoom
@@ -4843,7 +4097,6 @@ func _draw_fair() -> void:
 	FD.circle(self, sh + Vector2(-55, 22), 10, Color("#111827"))
 	FD.circle(self, sh + Vector2(55, 22), 10, Color("#111827"))
 	_text(sh + Vector2(-100, -50), "ŞEHİR SERVİSİ", 14, Color("#fde68a"), 200)
-
 
 
 # ================================================================== 1.5: özel günler, spor, korsan adası, hayvanat bahçesi
@@ -5227,530 +4480,14 @@ func _draw_marathon() -> void:
 			_text(mp + Vector2(-20, -68), str(i), 13, Color.WHITE, 40)
 
 
-# ================================================================== 1.6: Açık Okyanus
+# ================================================================== 1.6: Açık Okyanus (çizim ve etkileşim: world_ocean.gd)
 
 const OM = preload("res://scripts/ocean_map.gd")
-const OCEAN_WATER := Color("#12558c")
-const ISLAND_TREE := {"tropik": 3, "kayalik": 1, "mangrov": 2, "volkanik": -1, "buzul": 1, "batik": 0}
-
-
-func _ocean_can_stand(p: Vector2, ride: String) -> bool:
-	if ride == "boat":
-		# tekne karaya ve iskeleye giremez (kıyıdan 20 px açıkta kalır)
-		return OM.island_at(p, 20.0) < 0 or OM.island_at(my_pos, 20.0) >= 0      # karaya oturduysan kurtulabilirsin
-	return OM.is_land(p) or OM.on_pier(p)
-
-
-func _ocean_tick(delta: float) -> void:
-	_ocean_acc += delta
-	if _ocean_acc >= 0.4:
-		_ocean_acc = 0.0
-		Ocean.reveal_around(my_pos, 950.0)
-	_ocean_flush += delta
-	if _ocean_flush >= 2.0:
-		_ocean_flush = 0.0
-		Ocean.flush_seen()
-	if my_ride() == "boat" and my_moving and randf() < delta * 4.0 and Ocean.storm_at(my_pos):
-		add_fx("water", my_pos + Vector2(randf_range(-40, 40), randf_range(-20, 10)), 0.8)
-
-
-## Okyanusta F: iskeleden/kıyıdan tekneye bin ya da kıyıya/iskeleye in.
-func _ocean_toggle_vehicle() -> void:
-	var ride := my_ride()
-	if ride == "boat":
-		var spot = _ocean_land_near(my_pos)
-		if spot == null:
-			hud.show_toast("Tekneden inmek için bir adanın kıyısına ya da iskelesine yanaş.", false)
-			return
-		my_pos = spot
-		Garage.ride("")
-		return
-	if ride != "":
-		Garage.ride("")
-		return
-	if not Garage.owned.has("boat"):
-		hud.show_toast("Okyanusta kendi teknen gerekli (Galeri'den Sürat Teknesi).", false)
-		return
-	var w = _ocean_water_near(my_pos)
-	if w == null:
-		hud.show_toast("Tekneye binmek için iskelenin ucuna ya da kıyıya git.", false)
-		return
-	my_pos = w
-	Garage.ride("boat", w)
-	Sfx.play("splash_small")
-
-
-func _ocean_water_near(p: Vector2) -> Variant:
-	for dist in [40.0, 70.0, 100.0, 130.0]:
-		for k in 12:
-			var q: Vector2 = p + Vector2.RIGHT.rotated(TAU * k / 12.0) * dist
-			if OM.in_ocean(q) and OM.island_at(q, 20.0) < 0:
-				return q
-	return null
-
-
-func _ocean_land_near(p: Vector2) -> Variant:
-	for dist in [20.0, 45.0, 70.0, 95.0, 120.0]:
-		for k in 16:
-			var q: Vector2 = p + Vector2.RIGHT.rotated(TAU * k / 16.0) * dist
-			if OM.on_pier(q) or OM.is_land(q):
-				return q
-	return null
-
-
-func _update_ocean_zone() -> void:
-	var z := {}
-	var boat := my_ride() == "boat"
-	var isl_list := OM.islands()
-	for isl in isl_list:
-		var c: Vector2 = isl.c
-		if c.distance_to(my_pos) > float(isl.r) + 400.0:
-			continue
-		if not boat and my_pos.distance_to(isl.chest) < 80.0:
-			var last := float(Ocean.my.chest.get(str(int(isl.id)), 0.0))
-			var left := Ocean.CHEST_COOLDOWN - (Time.get_unix_time_from_system() - last)
-			z = {"type": "ocean_chest", "i": int(isl.id), "label": ("%s sandığını aç" % isl.name) if left <= 0.0 else "Sandık boş (%d dk sonra dolar)" % int(ceil(left / 60.0))}
-		if isl.lighthouse and not boat and my_pos.distance_to(Ocean.lighthouse_pos(isl)) < 100.0:
-			z = {"type": "ocean_light", "i": int(isl.id), "label": "Feneri yak (çevre haritada açılır)" if not int(isl.id) in Ocean.my.lit else "Fener yanıyor ✓"}
-		if (isl.fuel or isl.shipyard) and my_pos.distance_to(isl.dock) < 200.0:
-			z = {"type": "ocean_fuel", "port": int(isl.id), "label": "Liman: yakıt ve ticaret (%s satılır)" % Cargo.GOODS[Cargo.local_good(int(isl.id))].name}
-		z = _isle_zone(isl, z, boat)
-		if isl.shipyard and my_pos.distance_to(_shipyard_pos()) < 150.0:
-			z = {"type": "tersane", "label": "Tersane — yükseltme ve tamir"}
-		if isl.shipyard and not boat and my_pos.distance_to(Airport.AIRSTRIP) < 110.0:
-			z = {"type": "terminal", "label": "Pist — şehre uç"}
-	if boat and my_pos.distance_to(OM.ARRIVE) < 240.0:
-		z = {"type": "ocean_exit", "label": "Şehrin açıklarına dön"}
-	if boat and not Ocean.kraken.is_empty() and my_pos.distance_to(_kraken_pos()) < Ocean.HARPOON_RANGE:
-		z = {"type": "ocean_harpoon", "target": "kraken", "label": "ZIPKIN AT! (basılı tut)"}
-	if boat:
-		for o in Cargo.raids:
-			if my_pos.distance_to(_raid_pos(o)) < Ocean.HARPOON_RANGE:
-				z = {"type": "ocean_harpoon", "target": "raid", "owner": o, "label": "Korsan gemisine zıpkın! (%d/%d)" % [int(Cargo.raids[o].hits), Cargo.RAID_HITS]}
-	zone = z
-	var o: Dictionary = Ocean.my
-	var st := "Yakıt %d/%d L   ·   Gövde %d%%" % [int(o.fuel), int(Ocean.max_fuel(o.up)), int(o.hp)]
-	if float(o.fuel) <= 0.0:
-		st += "   ·   YAKIT BİTTİ (kürek hızı)"
-	if boat and Ocean.storm_at(my_pos):
-		st += "   ·   FIRTINA!"
-	if not Ocean.kraken.is_empty():
-		st += "   ·   KRAKEN %d/%d" % [int(Ocean.kraken.hp), int(Ocean.kraken.max)]
-	if Cargo.used() > 0:
-		st += "   ·   Ambar %d/%d" % [Cargo.used(), Cargo.capacity(o.up)]
-	if Cargo.raids.has(Net.my_name):
-		st += "   ·   KORSANLAR PEŞİNDE!"
-	var hint := st if z.is_empty() else "[%s]  %s\n%s" % [Settings.key_name("interact"), z.label, st]
-	hud.set_hint("" if panel != null else hint)
-
-
-func _shipyard_pos() -> Vector2:
-	return OM.HOME + Vector2(-150, 60)
-
-
-func _kraken_pos() -> Vector2:
-	var k: Dictionary = Ocean.kraken
-	return Vector2(float(k.get("x", 0.0)), float(k.get("y", 0.0))) + Vector2(sin(_t * 0.5) * 30.0, cos(_t * 0.4) * 18.0)
-
-
-## Okyanus bölgesinin E işlemleri. true: işlendi.
-func _ocean_interact() -> bool:
-	match str(zone.get("type", "")):
-		"ocean_gate":
-			Ocean.enter()
-			Sfx.play("splash")
-		"ocean_exit":
-			Ocean.leave()
-			Sfx.play("splash")
-		"ocean_fuel":
-			if panel == null:
-				panel = PANELS["port"].new()
-				panel.port = int(zone.get("port", -1))
-				panel.closed.connect(_close_panel)
-				ui_layer.add_child(panel)
-		"ocean_chest":
-			Ocean.open_chest(int(zone.i))
-			Sfx.play("open")
-		"ocean_light":
-			Ocean.light(int(zone.i))
-			Sfx.play("success", -4.0)
-		"ocean_harpoon":
-			_harpoon()
-		"tersane":
-			if panel == null:
-				panel = preload("res://scripts/ui/shipyard_panel.gd").new()
-				panel.closed.connect(_close_panel)
-				ui_layer.add_child(panel)
-		_:
-			return false
-	return true
-
-
-func _harpoon() -> void:
-	if _t - _harp_t < Ocean.HARPOON_COOLDOWN:
-		return
-	_harp_t = _t
-	var kp := _kraken_pos()
-	if str(zone.get("target", "")) == "raid":
-		Cargo.harpoon_raid(str(zone.owner))
-		kp = _raid_pos(str(zone.owner))
-	else:
-		Ocean.harpoon()
-	add_fx("harpoon", my_pos + Vector2(0, -20), 0.35, {"to": kp})
-	add_fx("water", kp + Vector2(randf_range(-40, 40), randf_range(-20, 20)), 0.7)
-	Sfx.play("splash_small", -4.0, 1.4)
-
-
-func open_ocean_map() -> void:
-	if panel != null:
-		return
-	panel = preload("res://scripts/ui/ocean_map_panel.gd").new()
-	panel.world = self
-	panel.closed.connect(_close_panel)
-	ui_layer.add_child(panel)
-	Sfx.play("open", -6.0)
 
 
 func _view_rect() -> Rect2:
 	var vsize := get_viewport_rect().size / camera.zoom
 	return Rect2(camera.get_screen_center_position() - vsize / 2.0, vsize)
-
-
-func _scaled_shape(isl: Dictionary, k: float, add: float = 0.0) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	var c: Vector2 = isl.c
-	for pt in isl.shape:
-		var d: Vector2 = pt - c
-		out.append(c + d * k + d.normalized() * add)
-	return out
-
-
-func _draw_ocean_world() -> void:
-	var view := _view_rect().grow(200)
-	draw_rect(view.intersection(OM.OCEAN.grow(3000)), OCEAN_WATER)
-	if not OM.OCEAN.encloses(view):
-		# okyanusun kenarı: sis duvarı
-		var edge := Color(0.75, 0.82, 0.9, 0.85)
-		for r in [Rect2(view.position.x, view.position.y, OM.OCEAN.position.x - view.position.x, view.size.y),
-				Rect2(OM.OCEAN.end.x, view.position.y, view.end.x - OM.OCEAN.end.x, view.size.y),
-				Rect2(view.position.x, view.position.y, view.size.x, OM.OCEAN.position.y - view.position.y),
-				Rect2(view.position.x, OM.OCEAN.end.y, view.size.x, view.end.y - OM.OCEAN.end.y)]:
-			if r.size.x > 0 and r.size.y > 0:
-				draw_rect(r, edge)
-	# dalga çizgileri (görünen alanda, sabit ızgaraya bağlı)
-	var g := 140
-	for gx in range(int(view.position.x / g) * g, int(view.end.x), g):
-		for gy in range(int(view.position.y / g) * g, int(view.end.y), g):
-			var hsh := absi(int(gx * 73856093) ^ int(gy * 19349663))
-			if hsh % 3 != 0:
-				continue
-			var wp := Vector2(gx + (hsh % 97), gy + (hsh % 61))
-			var a := 0.12 + 0.12 * sin(_t * 1.6 + float(hsh % 100))
-			draw_line(wp, wp + Vector2(18, 0), Color(1, 1, 1, a), 2)
-			draw_line(wp + Vector2(18, 0), wp + Vector2(26, -3), Color(1, 1, 1, a * 0.7), 2)
-	var items: Array = []
-	for isl in OM.islands():
-		var c: Vector2 = isl.c
-		if not view.grow(float(isl.r) * 1.4).has_point(c):
-			continue
-		_draw_ocean_island(isl, items)
-	# fırtınalar (yağmur halkası ve koyu bulut)
-	for s in Ocean.storm_positions():
-		var sp: Vector2 = s[0]
-		var sr: float = s[1]
-		if not view.grow(sr).has_point(sp):
-			continue
-		FD.circle(self, sp, sr, Color(0.06, 0.09, 0.16, 0.35))
-		FD.circle(self, sp, sr * 0.7, Color(0.05, 0.07, 0.12, 0.25))
-		for k in 40:
-			var a := float(k) * 2.39
-			var rr := sr * fmod(float(k) * 0.37 + _t * 0.15, 1.0)
-			var rp := sp + Vector2(cos(a), sin(a)) * rr
-			draw_line(rp, rp + Vector2(-6, 18), Color(0.75, 0.85, 1.0, 0.45), 1.5)
-		if fmod(_t + sp.x * 0.001, 6.0) < 0.12:
-			FD.circle(self, sp, sr, Color(1, 1, 1, 0.12))       # şimşek
-	# Kraken ve korsan gemileri
-	if not Ocean.kraken.is_empty():
-		var kp := _kraken_pos()
-		if view.grow(300).has_point(kp):
-			items.append([kp.y, "kraken", kp])
-	for o in Cargo.raids:
-		var rp := _raid_pos(o)
-		if view.grow(200).has_point(rp):
-			items.append([rp.y, "raid", [rp, o]])
-	# oyuncular
-	for id in shown:
-		var info = Net.roster.get(id)
-		if info and OM.in_ocean(shown[id]):
-			var a: Dictionary = anim.get(id, {"facing": "down", "moving": false})
-			items.append([shown[id].y, "p", [shown[id], info.get("appearance", {}), _name_of(info), false, a.facing, a.moving, str(info.get("ride", "")), info.get("color", Color.WHITE), info]])
-	var mine = Net.roster.get(Net.my_id())
-	if mine:
-		items.append([my_pos.y, "p", [my_pos, mine.get("appearance", {}), _name_of(mine), true, my_facing, my_moving, my_ride(), mine.get("color", Color.WHITE), mine]])
-	for id in npc.pets:
-		var pinfo = Net.roster.get(id)
-		var pst: Dictionary = npc.pets[id]
-		if pinfo and pinfo.get("pet") is Dictionary and not pinfo.pet.is_empty() and OM.in_ocean(pst.pos):
-			items.append([pst.pos.y + (6.0 if pst.get("in_boat", false) else 0.0), "pet", [pst, pinfo.pet]])
-	items.sort_custom(func(a, b): return a[0] < b[0])
-	for it in items:
-		match str(it[1]):
-			"palm", "tree", "bush":
-				_draw_tex_at(PROPS[int(it[2][1])][0], it[2][0], PROPS[int(it[2][1])][1] * float(it[2][2]),
-					Color(0.85, 0.95, 1.0) if it[2][3] == "buzul" else Color.WHITE)
-			"rock":
-				var rp: Vector2 = it[2][0]
-				var rs: float = it[2][1]
-				draw_colored_polygon(PackedVector2Array([rp + Vector2(-rs, 0), rp + Vector2(-rs * 0.6, -rs * 0.9), rp + Vector2(rs * 0.3, -rs * 1.1), rp + Vector2(rs, -rs * 0.2), rp + Vector2(rs * 0.8, 0)]), it[2][2])
-				draw_line(rp + Vector2(-rs * 0.6, -rs * 0.9), rp + Vector2(rs * 0.3, -rs * 1.1), Color(1, 1, 1, 0.25), 2)
-			"column":
-				var cp: Vector2 = it[2][0]
-				var ch: float = it[2][1]
-				draw_rect(Rect2(cp.x - 9, cp.y - ch, 18, ch), Color("#e7e0c9"))
-				draw_rect(Rect2(cp.x - 13, cp.y - ch - 6, 26, 7), Color("#d6cfb4"))
-				draw_rect(Rect2(cp.x - 13, cp.y - 5, 26, 6), Color("#d6cfb4"))
-				for k in 3:
-					draw_line(Vector2(cp.x - 5 + k * 5, cp.y - ch + 2), Vector2(cp.x - 5 + k * 5, cp.y - 6), Color(0, 0, 0, 0.12), 1.5)
-			"lighthouse":
-				_draw_ocean_lighthouse(it[2][0], bool(it[2][1]))
-			"chest":
-				_draw_ocean_chest(it[2][0], bool(it[2][1]))
-			"shipyard":
-				_draw_shipyard(it[2])
-			"pump":
-				_draw_fuel_pump(it[2])
-			"kraken":
-				_draw_kraken(it[2])
-			"raid":
-				_draw_raid_ship(it[2][0], it[2][1])
-			"house":
-				_draw_isle_house(it[2][0], int(it[2][1]), str(it[2][2]))
-			"isign":
-				_draw_isle_sign(it[2])
-			"pet":
-				_draw_pet(it[2][0], it[2][1])
-			"p":
-				var a: Array = it[2]
-				_draw_player(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])
-	for isl in OM.islands():
-		var c: Vector2 = isl.c
-		if view.has_point(c):
-			var seen_it: bool = int(isl.id) in Ocean.my.found
-			var top := c + Vector2(-140, -float(isl.r) * float(isl.sq) * 1.25 - 52)
-			if Vector2(isl.dock_dir).y < -0.5:
-				top = c + Vector2(-140, float(isl.r) * float(isl.sq) * 1.25 + 20)       # iskele kuzeydeyse ad güneyde
-			_text(top, str(isl.name) + ("" if seen_it else " (yeni!)"), 20, Color(1, 1, 1, 0.95), 280)
-			_text(top + Vector2(0, 20), OM.TYPES[isl.type].name + "  " + "★".repeat(int(isl.tier)), 14, Color("#fde68a"), 280)
-	if view.has_point(OM.ARRIVE):
-		_text(OM.ARRIVE + Vector2(-120, 60), "← ŞEHRE DÖNÜŞ (E)", 14, Color("#fde68a"), 240)
-		for k in 6:
-			var bp := OM.ARRIVE + Vector2(-150 + k * 60, 40 + sin(_t * 1.5 + k) * 3.0)
-			FD.circle(self, bp, 7, Color("#f97316"))
-			FD.circle(self, bp + Vector2(0, -3), 3, Color.WHITE)
-	_draw_fx()
-	_draw_nav()
-
-
-func _draw_ocean_island(isl: Dictionary, items: Array) -> void:
-	var t: String = isl.type
-	var ty: Dictionary = OM.TYPES[t]
-	var c: Vector2 = isl.c
-	var r: float = isl.r
-	var sq: float = isl.sq
-	var shallow := Color("#3aa0c8") if t != "buzul" else Color("#9fd3e6")
-	if t == "batik":
-		shallow = Color("#3fc1c9")
-	draw_colored_polygon(_scaled_shape(isl, 1.0, 60.0 + sin(_t * 0.8 + c.x) * 4.0), Color(shallow, 0.55))
-	draw_colored_polygon(_scaled_shape(isl, 1.0, 26.0), shallow)
-	draw_colored_polygon(_scaled_shape(isl, 1.0, 6.0 + sin(_t * 1.4 + c.y) * 2.0), Color(1, 1, 1, 0.55))
-	draw_colored_polygon(isl.shape, ty.sand)
-	draw_colored_polygon(_scaled_shape(isl, 0.78), ty.land)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(isl.id) * 7919 + 13
-	match t:
-		"volkanik":
-			var cr := c + Vector2(0, -r * 0.08 * sq)
-			draw_colored_polygon(_ellipse(Rect2(cr - Vector2(r * 0.42, r * 0.3 * sq), Vector2(r * 0.84, r * 0.6 * sq)), 24), Color("#57483f"))
-			draw_colored_polygon(_ellipse(Rect2(cr - Vector2(r * 0.22, r * 0.15 * sq), Vector2(r * 0.44, r * 0.3 * sq)), 20), Color("#7f1d1d"))
-			draw_colored_polygon(_ellipse(Rect2(cr - Vector2(r * 0.15, r * 0.1 * sq), Vector2(r * 0.3, r * 0.2 * sq)), 20),
-				Color(1.0, 0.45 + 0.15 * sin(_t * 2.0), 0.1))
-			for k in 4:
-				var u := fmod(_t * 0.25 + k * 0.25, 1.0)
-				FD.circle(self, cr + Vector2(sin(k * 1.7 + _t * 0.3) * 20.0, -u * 200.0), 18.0 + u * 30.0, Color(0.35, 0.33, 0.33, 0.45 * (1.0 - u)))
-			for k in 6:
-				var a := rng.randf() * TAU
-				items.append([c.y + sin(a) * r * 0.6 * sq, "rock", [c + Vector2(cos(a) * r * 0.6, sin(a) * r * 0.6 * sq), rng.randf_range(14, 26), Color("#2b2522")]])
-		"buzul":
-			for k in 7:
-				var a := rng.randf() * TAU
-				var d := rng.randf_range(0.2, 0.65)
-				var ip := c + Vector2(cos(a) * r * d, sin(a) * r * d * sq)
-				items.append([ip.y, "rock", [ip, rng.randf_range(16, 30), Color("#cfe8f5")]])
-			for k in 8:
-				var a := rng.randf() * TAU
-				var fp := c + Vector2(cos(a), sin(a) * sq) * (r + 90.0 + rng.randf() * 60.0)
-				draw_colored_polygon(_ellipse(Rect2(fp - Vector2(24, 10), Vector2(48, 20)), 10), Color("#f1f8fb"))   # yüzen buz
-		"batik":
-			for k in 7:
-				var a := rng.randf() * TAU
-				var d := rng.randf_range(0.15, 0.6)
-				var cp := c + Vector2(cos(a) * r * d, sin(a) * r * d * sq)
-				items.append([cp.y, "column", [cp, rng.randf_range(30, 70)]])
-			draw_rect(Rect2(c + Vector2(-r * 0.3, -r * 0.2 * sq), Vector2(r * 0.6, r * 0.12)), Color("#b9ae8c"))
-			for k in 6:
-				var a := rng.randf() * TAU
-				var wp := c + Vector2(cos(a), sin(a) * sq) * (r + 40.0)
-				draw_rect(Rect2(wp - Vector2(10, 6), Vector2(20, 12)), Color(0.8, 0.76, 0.6, 0.6))   # sudaki harabe
-		"mangrov":
-			for k in 4:
-				var a := rng.randf() * TAU
-				var mp := c + Vector2(cos(a) * r * 0.35, sin(a) * r * 0.35 * sq)
-				draw_colored_polygon(_ellipse(Rect2(mp - Vector2(40, 14), Vector2(80, 28)), 12), Color("#2f6f8f"))   # bataklık gölcükleri
-		"kayalik":
-			for k in 6:
-				var a := rng.randf() * TAU
-				var d := rng.randf_range(0.2, 0.75)
-				var kp := c + Vector2(cos(a) * r * d, sin(a) * r * d * sq)
-				items.append([kp.y, "rock", [kp, rng.randf_range(14, 32), Color("#8b8578")]])
-	var own: Dictionary = Isles.view.get(str(int(isl.id)), {})
-	var spots := {}
-	if int(isl.id) in _sale_ids():
-		spots = Isles.spots(isl)
-		items.append([spots.sign.y, "isign", isl])
-		if not own.is_empty():
-			_draw_isle_ground(isl, own, spots, items)
-	var tree: int = ISLAND_TREE[t]
-	if tree >= 0:
-		for k in isl.deco.size():
-			var dp: Vector2 = isl.deco[k]
-			if not own.is_empty() and (dp.distance_to(spots.house) < 110.0 or dp.distance_to(spots.pool) < 80.0 or dp.distance_to(spots.garden) < 70.0):
-				continue
-			if dp.distance_to(isl.chest) < 50.0 or isl.lighthouse and dp.distance_to(Ocean.lighthouse_pos(isl)) < 60.0:
-				continue
-			if isl.shipyard and (dp.distance_to(_shipyard_pos()) < 130.0 or dp.distance_to(Airport.AIRSTRIP) < 120.0):
-				continue
-			if k % (2 if t == "buzul" or t == "batik" else 1) != 0:
-				continue
-			var kind := tree if k % 3 != 0 or t != "tropik" else 2
-			items.append([dp.y, "palm", [dp, kind, 0.8 + 0.25 * float((k * 37) % 10) / 10.0, t]])
-	# iskele
-	var a0: Vector2 = Vector2(isl.dock) - Vector2(isl.dock_dir) * 40.0
-	var b0 := OM.pier_end(isl)
-	var side: Vector2 = Vector2(isl.dock_dir).orthogonal() * 16.0
-	draw_colored_polygon(PackedVector2Array([a0 + side, b0 + side, b0 - side, a0 - side]), Color("#a0703c"))
-	for k in 8:
-		var pp := a0.lerp(b0, k / 7.0)
-		draw_line(pp + side, pp - side, Color("#6b4423"), 2)
-	draw_polyline(PackedVector2Array([a0 + side, b0 + side, b0 - side, a0 - side, a0 + side]), Color("#232634"), 2)
-	if isl.fuel:
-		items.append([b0.y - 10.0, "pump", b0 + side * 1.6])
-	if isl.lighthouse:
-		var lp := Ocean.lighthouse_pos(isl)
-		items.append([lp.y, "lighthouse", [lp, int(isl.id) in Ocean.my.lit]])
-	var last := float(Ocean.my.chest.get(str(int(isl.id)), 0.0))
-	items.append([float(isl.chest.y), "chest", [isl.chest, Time.get_unix_time_from_system() - last >= Ocean.CHEST_COOLDOWN]])
-	if isl.shipyard:
-		items.append([_shipyard_pos().y, "shipyard", _shipyard_pos()])
-		var ap: Vector2 = Airport.AIRSTRIP
-		draw_rect(Rect2(ap.x - 110, ap.y - 22, 220, 44), Color("#3f4148"))
-		for k in 6:
-			draw_rect(Rect2(ap.x - 95 + k * 36, ap.y - 2, 20, 4), Color.WHITE)
-		_text(ap + Vector2(-110, -30), "PİST — şehre uçuş", 12, Color.WHITE, 220)
-
-
-func _draw_ocean_lighthouse(l: Vector2, lit: bool) -> void:
-	draw_set_transform(l + Vector2(0, 6), 0, Vector2(1, 0.35))
-	FD.circle(self, Vector2.ZERO, 26, Color(0, 0, 0, 0.25))
-	draw_set_transform(Vector2.ZERO)
-	draw_colored_polygon(PackedVector2Array([l + Vector2(-20, 0), l + Vector2(20, 0), l + Vector2(12, -100), l + Vector2(-12, -100)]), Color("#f8fafc"))
-	for k in 3:
-		var y0 := -16.0 - k * 30.0
-		draw_rect(Rect2(l.x - 18 + k * 2.5, l.y + y0 - 12, 36 - k * 5.0, 12), Color("#dc2626"))
-	draw_rect(Rect2(l.x - 15, l.y - 118, 30, 18), Color("#334155"))
-	draw_rect(Rect2(l.x - 10, l.y - 114, 20, 11), Color("#fde68a") if lit else Color("#64748b"))
-	draw_colored_polygon(PackedVector2Array([l + Vector2(-18, -118), l + Vector2(18, -118), l + Vector2(0, -134)]), Color("#991b1b"))
-	if lit:
-		var ang := _t * 0.9
-		var src := l + Vector2(0, -108)
-		var dir := Vector2(cos(ang), sin(ang) * 0.45)
-		var sd := dir.orthogonal() * 0.18
-		draw_colored_polygon(PackedVector2Array([src, src + (dir + sd) * 520.0, src + (dir - sd) * 520.0]), Color(1, 0.95, 0.7, 0.1 + 0.15 * Env.darkness()))
-
-
-func _draw_ocean_chest(p: Vector2, full: bool) -> void:
-	draw_set_transform(p + Vector2(0, 6), 0, Vector2(1, 0.4))
-	FD.circle(self, Vector2.ZERO, 20, Color(0, 0, 0, 0.25))
-	draw_set_transform(Vector2.ZERO)
-	draw_rect(Rect2(p.x - 18, p.y - 16, 36, 22), Color("#92400e"))
-	if full:
-		draw_rect(Rect2(p.x - 18, p.y - 24, 36, 10), Color("#b45309"))
-		draw_rect(Rect2(p.x - 3, p.y - 16, 6, 7), Color("#facc15"))
-		for k in 4:
-			var a := _t * 1.8 + k * TAU / 4.0
-			FD.circle(self, p + Vector2(cos(a), sin(a) * 0.5) * 26.0 + Vector2(0, -10), 2.5, Color(1, 0.95, 0.4, 0.5 + 0.4 * sin(_t * 5 + k)))
-	else:
-		draw_colored_polygon(PackedVector2Array([p + Vector2(-18, -16), p + Vector2(18, -16), p + Vector2(14, -34), p + Vector2(-14, -34)]), Color("#78350f"))
-	draw_rect(Rect2(p.x - 18, p.y - 16, 36, 22), Color("#451a03"), false, 2)
-
-
-func _draw_fuel_pump(p: Vector2) -> void:
-	draw_rect(Rect2(p.x - 10, p.y - 40, 20, 40), Color("#dc2626"))
-	draw_rect(Rect2(p.x - 7, p.y - 34, 14, 10), Color("#fef3c7"))
-	draw_line(p + Vector2(10, -24), p + Vector2(18, -10), Color("#111827"), 3)
-	_text(p + Vector2(-50, -50), "YAKIT", 12, Color("#fde68a"), 100)
-
-
-func _draw_shipyard(p: Vector2) -> void:
-	draw_rect(Rect2(p.x - 80, p.y - 70, 160, 70), Color("#475569"))
-	draw_colored_polygon(PackedVector2Array([p + Vector2(-90, -70), p + Vector2(90, -70), p + Vector2(60, -100), p + Vector2(-60, -100)]), Color("#1e293b"))
-	draw_rect(Rect2(p.x - 30, p.y - 44, 60, 44), Color("#0f172a"))
-	draw_line(p + Vector2(70, 0), p + Vector2(70, -150), Color("#f59e0b"), 5)       # vinç
-	draw_line(p + Vector2(70, -150), p + Vector2(150, -150), Color("#f59e0b"), 4)
-	draw_line(p + Vector2(140, -150), p + Vector2(140, -90 + sin(_t) * 6.0), Color("#111827"), 2)
-	_text(p + Vector2(-90, -112), "TERSANE", 15, Color.WHITE, 180)
-
-
-func _draw_kraken(p: Vector2) -> void:
-	var k: Dictionary = Ocean.kraken
-	FD.circle(self, p, 150, Color(0.02, 0.05, 0.1, 0.35))
-	for i in 8:
-		var a := TAU * i / 8.0 + sin(_t * 0.6) * 0.2
-		var pts := PackedVector2Array()
-		for s in 9:
-			var u := s / 8.0
-			var wav := sin(_t * 3.0 + i + u * 5.0) * 22.0 * u
-			pts.append(p + Vector2(cos(a), sin(a) * 0.6) * (40.0 + u * 170.0) + Vector2(cos(a), sin(a)).orthogonal() * wav + Vector2(0, -u * 30.0 * absf(sin(_t * 1.5 + i))))
-		draw_polyline(pts, Color("#7e22ce"), 18.0 - 0.0)
-		draw_polyline(pts, Color("#a855f7"), 9.0)
-		for s in range(2, 9, 2):
-			FD.circle(self, pts[s], 3.0, Color("#f5d0fe"))
-	draw_colored_polygon(_ellipse(Rect2(p + Vector2(-60, -110), Vector2(120, 130)), 24), Color("#6b21a8"))
-	FD.circle(self, p + Vector2(-24, -40), 13, Color("#fef08a"))
-	FD.circle(self, p + Vector2(24, -40), 13, Color("#fef08a"))
-	draw_rect(Rect2(p.x - 26, p.y - 48, 5, 16), Color.BLACK)
-	draw_rect(Rect2(p.x + 22, p.y - 48, 5, 16), Color.BLACK)
-	var mx := float(k.get("max", 1))
-	var frac := clampf(float(k.get("hp", 0)) / maxf(1.0, mx), 0.0, 1.0)
-	draw_rect(Rect2(p.x - 100, p.y - 150, 200, 14), Color(0, 0, 0, 0.6))
-	draw_rect(Rect2(p.x - 98, p.y - 148, 196 * frac, 10), Color("#ef4444"))
-	_text(p + Vector2(-100, -160), "KRAKEN  %d / %d" % [int(k.get("hp", 0)), int(mx)], 15, Color("#fecaca"), 200)
-
-
-## Şehirde: okyanusa açılma şeridi (şamandıralar ve tabela).
-func _draw_ocean_gate() -> void:
-	var g: Rect2 = Ocean.GATE
-	if not _view_rect().grow(300).intersects(g):
-		return
-	for y in range(int(g.position.y), int(g.end.y), 70):
-		var bp := Vector2(g.position.x, y + sin(_t * 1.5 + y) * 3.0)
-		FD.circle(self, bp, 7, Color("#22c55e"))
-		FD.circle(self, bp + Vector2(0, -3), 3, Color.WHITE)
-	var sp := Vector2(g.get_center().x, g.position.y + 40)
-	draw_rect(Rect2(sp.x - 3, sp.y - 60, 6, 60), Color("#5b3a1e"))
-	draw_rect(Rect2(sp.x - 80, sp.y - 104, 160, 48), Color("#0c4a6e"))
-	draw_rect(Rect2(sp.x - 80, sp.y - 104, 160, 48), Color("#f8fafc"), false, 3)
-	_text(Vector2(sp.x - 80, sp.y - 86), "AÇIK OKYANUS →", 14, Color.WHITE, 160, false)
-	_text(Vector2(sp.x - 80, sp.y - 68), "kendi teknenle (E)", 12, Color("#fde68a"), 160, false)
 
 
 # ================================================================== 1.7: tren, sinema, paintball, özel ada, ticaret
@@ -6001,157 +4738,6 @@ func _draw_paint_bot(bt: Dictionary) -> void:
 	_text(p + Vector2(-70, -66), str(bt.name), 12, Paint.TEAM_COLOR[bt.team].lightened(0.4), 140)
 
 
-var _sale_cache: Array = []
-
-
-func _sale_ids() -> Array:
-	if _sale_cache.is_empty():
-		_sale_cache = Isles.for_sale()
-	return _sale_cache
-
-
-func _isle_zone(isl: Dictionary, z: Dictionary, boat: bool) -> Dictionary:
-	var i := int(isl.id)
-	if not i in _sale_ids():
-		return z
-	var sp := Isles.spots(isl)
-	var own: Dictionary = Isles.view.get(str(i), {})
-	var mine := str(own.get("owner", "")) == Net.my_name
-	if mine and int(own.b.get("iskele", 0)) > 0 and my_pos.distance_to(sp.pump) < 200.0:
-		z = {"type": "ocean_fuel", "port": -1, "label": "Kendi iskelende yakıt al"}
-	if boat:
-		return z
-	if my_pos.distance_to(sp.sign) < 80.0:
-		if own.is_empty():
-			z = {"type": "isle", "i": i, "label": "SATILIK ADA: %s (%s)" % [isl.name, U.money(Isles.price_of(isl))]}
-		elif mine:
-			z = {"type": "isle", "i": i, "label": "Adanı yönet: yapı kur, sat"}
-		else:
-			z = {"type": "isle", "i": i, "label": "%s'in adası%s" % [own.owner, "" if own.get("open", true) else " (özel)"]}
-	if mine and int(own.b.get("ev", 0)) > 0 and my_pos.distance_to(sp.house) < 120.0:
-		z = {"type": "isle_rest", "i": i, "label": "Evinde dinlen (enerji dolar)"}
-	if mine and int(own.b.get("bahce", 0)) > 0 and my_pos.distance_to(sp.garden) < 140.0:
-		z = {"type": "isle_harvest", "i": i, "label": "Bahçeni hasat et"}
-	return z
-
-
-func _isle_interact() -> bool:
-	match str(zone.get("type", "")):
-		"isle":
-			if panel == null:
-				panel = PANELS["isle"].new()
-				panel.island = int(zone.get("i", Isles.for_sale()[0]))
-				panel.closed.connect(_close_panel)
-				ui_layer.add_child(panel)
-		"isle_rest":
-			Isles.rest(int(zone.get("i", -1)))
-			Sfx.play("success", -6.0)
-		"isle_harvest":
-			Isles.harvest(int(zone.get("i", -1)))
-			Sfx.play("coin", -6.0)
-		_:
-			return false
-	return true
-
-
-## Sahibi olan adada yapılar (yer seviyesindekiler hemen çizilir; ev ve fener y'ye göre sıralanır).
-func _draw_isle_ground(isl: Dictionary, own: Dictionary, sp: Dictionary, items: Array) -> void:
-	var b: Dictionary = own.get("b", {})
-	if int(b.get("bahce", 0)) > 0:
-		var g: Vector2 = sp.garden
-		draw_colored_polygon(_ellipse(Rect2(g - Vector2(70, 34), Vector2(140, 68)), 20), Color("#6b4f2a"))
-		for k in 6:
-			var gp := g + Vector2(-48 + (k % 3) * 48, -14 + int(k / 3) * 28)
-			FD.circle(self, gp, 10, Color("#16a34a"))
-			FD.circle(self, gp + Vector2(4, -3), 3.5, Color("#facc15") if k % 2 == 0 else Color("#f97316"))
-	if int(b.get("havuz", 0)) > 0:
-		var pp: Vector2 = sp.pool
-		draw_rect(Rect2(pp - Vector2(48, 24), Vector2(96, 48)), Color("#f8fafc"))
-		draw_rect(Rect2(pp - Vector2(41, 18), Vector2(82, 36)), Color("#22d3ee"))
-		for k in 2:
-			var wy := pp.y - 6 + k * 12
-			draw_line(Vector2(pp.x - 34, wy + sin(_t * 2.0 + k) * 2.0), Vector2(pp.x + 34, wy + sin(_t * 2.0 + k + 1) * 2.0), Color(1, 1, 1, 0.5), 2)
-	if int(b.get("iskele", 0)) > 0:
-		var a0: Vector2 = Vector2(isl.dock) - Vector2(isl.dock_dir) * 40.0
-		var b0 := OM.pier_end(isl)
-		var side: Vector2 = Vector2(isl.dock_dir).orthogonal() * 34.0
-		draw_colored_polygon(PackedVector2Array([a0 + side, b0 + side, b0 - side, a0 - side]), Color("#8b5a2b"))
-		items.append([b0.y - 10.0, "pump", b0 + side * 0.9])
-	if int(b.get("ev", 0)) > 0:
-		items.append([float(sp.house.y), "house", [sp.house, int(b.ev), str(own.owner)]])
-	if int(b.get("fener", 0)) > 0:
-		items.append([float(sp.light.y), "lighthouse", [sp.light, true]])
-
-
-func _draw_isle_house(p: Vector2, lvl: int, owner_name: String) -> void:
-	var w: float = [0.0, 90.0, 140.0, 200.0][lvl]
-	var h: float = [0.0, 60.0, 80.0, 100.0][lvl]
-	draw_rect(Rect2(p.x - w / 2.0 + 8, p.y - 4, w, 12), Color(0, 0, 0, 0.2))
-	var wall: Color = [Color.WHITE, Color("#d6b88c"), Color("#fef3c7"), Color("#f8fafc")][lvl]
-	var roof: Color = [Color.WHITE, Color("#a16207"), Color("#dc2626"), Color("#1e3a8a")][lvl]
-	draw_rect(Rect2(p.x - w / 2.0, p.y - h, w, h), wall)
-	draw_colored_polygon(PackedVector2Array([Vector2(p.x - w / 2.0 - 12, p.y - h), Vector2(p.x + w / 2.0 + 12, p.y - h), Vector2(p.x, p.y - h - h * 0.6)]), roof)
-	draw_rect(Rect2(p.x - 12, p.y - 34, 24, 34), Color("#7c2d12"))
-	for k in lvl + 1:
-		var wx := p.x - w / 2.0 + 12 + k * (w - 24) / maxf(1.0, float(lvl)) - (12 if k == lvl else 0)
-		if absf(wx - p.x) > 20:
-			draw_rect(Rect2(wx, p.y - h + 14, 18, 16), Color("#7dd3fc"))
-	if lvl >= 3:
-		draw_rect(Rect2(p.x - w / 2.0 - 4, p.y - h - 4, w + 8, 6), Color("#facc15"))
-	draw_rect(Rect2(p.x - w / 2.0, p.y - h, w, h), Color("#1f2937"), false, 2)
-	_text(p + Vector2(-100, -h - h * 0.6 - 22), "%s'in %s" % [owner_name, Isles.BUILD.ev.own[lvl - 1]], 13, Color("#fde68a"), 200)
-
-
-func _draw_isle_sign(isl: Dictionary) -> void:
-	var sp: Vector2 = Isles.spots(isl).sign
-	var own: Dictionary = Isles.view.get(str(int(isl.id)), {})
-	draw_rect(Rect2(sp.x - 3, sp.y - 46, 6, 46), Color("#5b3a1e"))
-	draw_rect(Rect2(sp.x - 54, sp.y - 76, 108, 34), Color("#fef3c7") if own.is_empty() else Color("#1e3a8a"))
-	draw_rect(Rect2(sp.x - 54, sp.y - 76, 108, 34), Color("#7c2d12"), false, 2)
-	if own.is_empty():
-		_text(Vector2(sp.x - 54, sp.y - 70), "SATILIK", 13, Color("#b91c1c"), 108, false)
-		_text(Vector2(sp.x - 54, sp.y - 54), U.money(Isles.price_of(isl)), 11, Color("#1f2937"), 108, false)
-	else:
-		_text(Vector2(sp.x - 54, sp.y - 70), str(own.owner), 12, Color.WHITE, 108, false)
-		_text(Vector2(sp.x - 54, sp.y - 54), "ÖZEL ADA" if not own.get("open", true) else "ADASI", 10, Color("#fde68a"), 108, false)
-
-
-var _raid_shown := {}
-
-
-func _raid_pos(owner_name: String) -> Vector2:
-	var r: Dictionary = Cargo.raids.get(owner_name, {})
-	if r.is_empty():
-		return Vector2(-99999, -99999)
-	var target := Vector2(float(r.x), float(r.y))
-	var cur: Vector2 = _raid_shown.get(owner_name, target)
-	cur = cur.lerp(target, 0.15)
-	_raid_shown[owner_name] = cur
-	return cur
-
-
-func _draw_raid_ship(p: Vector2, owner_name: String) -> void:
-	var r: Dictionary = Cargo.raids.get(owner_name, {})
-	draw_set_transform(p + Vector2(0, 10), 0, Vector2(1, 0.4))
-	FD.circle(self, Vector2.ZERO, 70, Color(0, 0, 0, 0.25))
-	draw_set_transform(Vector2.ZERO)
-	var rock := sin(_t * 1.8) * 0.04
-	draw_set_transform(p, rock, Vector2.ONE)
-	draw_colored_polygon(PackedVector2Array([Vector2(-80, -10), Vector2(80, -10), Vector2(60, 18), Vector2(-64, 18)]), Color("#3f2a1a"))
-	draw_rect(Rect2(-74, -16, 148, 8), Color("#5b3a1e"))
-	draw_line(Vector2(0, -12), Vector2(0, -110), Color("#2b1a10"), 5)
-	draw_colored_polygon(PackedVector2Array([Vector2(4, -104), Vector2(56, -96), Vector2(52, -40), Vector2(4, -34)]), Color("#1f2937"))
-	FD.circle(self, Vector2(30, -72), 10, Color("#f8fafc"))
-	draw_line(Vector2(22, -58), Vector2(38, -50), Color("#f8fafc"), 3)
-	draw_line(Vector2(38, -58), Vector2(22, -50), Color("#f8fafc"), 3)
-	draw_rect(Rect2(-2, -126, 26, 14), Color("#111827"))
-	draw_set_transform(Vector2.ZERO)
-	_text(p + Vector2(-90, -150), "KORSANLAR (%d/%d)" % [int(r.get("hits", 0)), Cargo.RAID_HITS], 13, Color("#fecaca"), 180)
-	if randf() < 0.1:
-		add_fx("wake", p + Vector2(-80, 16), 1.2)
-
-
-
 # ================================================================== 1.7: göl kayığı
 
 ## Küçük ahşap kayık; kürekler yol alırken çekilir.
@@ -6191,31 +4777,8 @@ func _draw_moored_kayik() -> void:
 	_text(Vector2(sp.x - 46, sp.y - 58 + 13 + 11 * 0.36), "KAYIK (bedava)", 11, Color("#7c2d12"), 92, false)    # kutunun dikey ortası
 
 
-
 # ================================================================== görsel iyileştirme: cephe gölgesi, gece pencereleri
 
-const ArtWindows = preload("res://scripts/art_windows.gd")
-
-
-## Binanın alt kısmına yumuşak zemin gölgesi (ambient occlusion) ve sağ kenara hafif gölge: hacim verir.
-func _shade_facade(r: Rect2) -> void:
-	var y0 := r.position.y + r.size.y * 0.62
-	var clear := Color(0, 0, 0, 0)
-	var dark := Color(0, 0, 0, 0.16)
-	draw_polygon(PackedVector2Array([Vector2(r.position.x + 4, y0), Vector2(r.end.x - 4, y0), Vector2(r.end.x - 4, r.end.y), Vector2(r.position.x + 4, r.end.y)]),
-		PackedColorArray([clear, clear, dark, dark]))
-	var x0 := r.end.x - r.size.x * 0.1
-	draw_polygon(PackedVector2Array([Vector2(x0, r.position.y + r.size.y * 0.3), Vector2(r.end.x - 4, r.position.y + r.size.y * 0.3), Vector2(r.end.x - 4, r.end.y), Vector2(x0, r.end.y)]),
-		PackedColorArray([clear, Color(0, 0, 0, 0.08), Color(0, 0, 0, 0.1), clear]))
-
-
-func _queue_windows(tex: Texture2D, dest: Rect2) -> void:
-	if Env.darkness() < 0.12 or tex == null:
-		return
-	var d = ArtWindows.DATA.get(tex.resource_path)
-	if d == null or not _view_rect().grow(100).intersects(dest):
-		return
-	_win_queue.append([dest, d, hash(tex.resource_path) ^ int(dest.position.x * 7.0 + dest.position.y)])
 
 
 class NightWindows extends Node2D:
@@ -6241,66 +4804,6 @@ class NightWindows extends Node2D:
 				draw_rect(r.grow(5), Color(1.0, 0.75, 0.35, 0.12 * a))
 				draw_rect(r.grow(-1.5), Color(1.0, 0.86, 0.5, 0.78 * a))
 				draw_rect(Rect2(r.position + Vector2(1.5, 1.5), Vector2(r.size.x - 3, r.size.y * 0.35)), Color(1.0, 0.95, 0.75, 0.35 * a))
-
-
-
-
-## 2.5.1: sabit zemin katmanı (dünyanın arkasında): çim rengi, ton lekeleri ve çiçekler.
-## Her karede yeniden kaydedilmez; yalnız mevsim değişince yeniden çizilir.
-func _draw_ground_layer() -> void:
-	ground.draw_rect(Map.WORLD, GRASS.get(Env.season, GRASS.spring))
-	# Lekeler ve çiçekler tek bir üçgen ağında: yüzlerce ayrı çizim yerine tek çizim komutu.
-	var vs := PackedVector2Array()
-	var cs := PackedColorArray()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4242
-	for k in 520:
-		var c := Vector2(rng.randf_range(0, Map.WORLD.size.x), rng.randf_range(0, Map.BEACH.position.y))
-		var sz := Vector2(rng.randf_range(40, 130), rng.randf_range(18, 50))
-		var col := Color(0, 0.08, 0, 0.07) if rng.randf() < 0.55 else Color(1, 1, 0.8, 0.06)
-		_mesh_ellipse(vs, cs, c, sz, col, 24)
-		_mesh_ellipse(vs, cs, c + Vector2(sz.x * 0.3, 0), sz * 0.6, col, 20)
-	var winter := Env.season == "winter"
-	var stem := Color("#4a8a3a")
-	for d in decor:
-		if winter and d[1] < 3:
-			continue      # kışın çiçek yok
-		var p: Vector2 = d[0]
-		match d[1]:
-			0:
-				_mesh_ellipse(vs, cs, p, Vector2(2.5, 2.5), Color("#fde047"), 8)
-			1:
-				_mesh_ellipse(vs, cs, p, Vector2(2.5, 2.5), Color("#f9a8d4"), 8)
-			2:
-				_mesh_ellipse(vs, cs, p, Vector2(2.5, 2.5), Color("#ffffff"), 8)
-			_:
-				_mesh_line(vs, cs, p, p + Vector2(-3, -7), 2.0, stem)
-				_mesh_line(vs, cs, p, p + Vector2(2, -8), 2.0, stem)
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = vs
-	arr[Mesh.ARRAY_COLOR] = cs
-	_ground_mesh = ArrayMesh.new()
-	_ground_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	ground.draw_mesh(_ground_mesh, null)
-
-
-func _mesh_ellipse(vs: PackedVector2Array, cs: PackedColorArray, c: Vector2, r: Vector2, col: Color, n: int) -> void:
-	var prev := c + Vector2(r.x, 0)
-	for k in range(1, n + 1):
-		var a := TAU * k / n
-		var cur := c + Vector2(cos(a) * r.x, sin(a) * r.y)
-		vs.append_array([c, prev, cur])
-		cs.append_array([col, col, col])
-		prev = cur
-
-
-func _mesh_line(vs: PackedVector2Array, cs: PackedColorArray, a: Vector2, b: Vector2, wd: float, col: Color) -> void:
-	var n := (b - a).normalized().orthogonal() * wd * 0.5
-	vs.append_array([a + n, b + n, b - n, a + n, b - n, a - n])
-	for k in 6:
-		cs.append(col)
-
 
 
 ## Dokunmatik kontrolleri ayara göre aç/kapat. İlk açılışta küçük ekranı kaplayan kutular küçük başlar.
