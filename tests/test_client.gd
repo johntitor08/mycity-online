@@ -377,7 +377,7 @@ func _client_kaplica(w) -> void:
 		await _wait(0.5)
 		t += 0.5
 	if not Map.CAMLIBEL.has_point(w.my_pos):
-		check(false, "istemci otobüsle Çamlıbel'e vardı (%s)" % str(w.my_pos))
+		check(false, "istemci otobüsle Çamlıbel'e vardı (%s; para %d, hava %s, hapiste %.0f sn, araç '%s')" % [str(w.my_pos), Net.my_money(), Env.weather, Police.jail_left(), w.my_ride()])
 		return
 	await _wait(0.5)
 	var br: Rect2 = Map.any_building("kaplica").rect
@@ -432,7 +432,7 @@ func _client_rock_hold(w) -> void:
 	Mountain.go_up()
 	await _wait(1.0)
 	if not Map.MOUNTAIN.has_point(w.my_pos):
-		check(false, "teleferikle dağa çıkıldı")
+		check(false, "teleferikle dağa çıkıldı (%s; para %d, hava %s, hapiste %.0f sn)" % [str(w.my_pos), Net.my_money(), Env.weather, Police.jail_left()])
 		return
 	w.my_pos = Map.MOUNTAIN_BUILDINGS[0].rect.get_center() + Vector2(0, 110)
 	await _wait(0.6)
@@ -2282,6 +2282,10 @@ func _test_13(w) -> void:
 	w._close_panel()
 
 	print("== 1.3: Kamp ve orman")
+	# Gece dağda biri varsa sunucu rastgele kayan yıldız atar ve bölge "dilek tut" olur;
+	# kamp bölgesi testleri buna takılmasın (dilek testi kendi yıldızını kurar).
+	Camp._star_next = Time.get_ticks_msec() / 1000.0 + 1e6
+	Camp.star = {}
 	w.my_pos = Map.building("teleferik").rect.get_center() + Vector2(0, 70)
 	await _wait(0.3)
 	Mountain.go_up()
@@ -2344,11 +2348,13 @@ func _test_13(w) -> void:
 	w.my_pos = Map.CAMP.get_center()
 	await _wait(0.2)
 	Camp.wish()
-	await _wait(0.3)
+	await _until(func(): return Net.my_money() >= m3 + Camp.STAR_REWARD, 3.0)
+	await _wait(0.3)          # başarım ödülü de gelsin
 	var m4 := Net.my_money()
 	Camp.wish()
-	await _wait(0.3)
-	check(m4 >= m3 + Camp.STAR_REWARD and Net.my_money() == m4, "kayan yıldıza dilek tutuldu (bir kez)")
+	await _wait(0.5)
+	# ikinci dilek ödül vermez (arada maaş gibi başka küçük gelirler olabilir: tam eşitlik aranmaz)
+	check(m4 >= m3 + Camp.STAR_REWARD and Net.my_money() < m4 + Camp.STAR_REWARD, "kayan yıldıza dilek tutuldu (bir kez)")
 	check(Kitchen.RECIPES.has("mantar_sote") and Kitchen.dish_value("orman_turtasi") > 0, "orman tarifleri")
 	check(Museum.all_keys().has("barn:kuzugobegi"), "müzede Orman koleksiyonu")
 	w.my_pos = Map.TELESCOPE + Vector2(0, 40)
@@ -2625,8 +2631,12 @@ func _test_15(w) -> void:
 	var m0 := Net.my_money()
 	var k0 := int(Rpg.sheet.items.get("kurabiye", 0))
 	w._open_panel()
-	await _wait(0.9)          # kurabiye eşyası sheet güncellemesiyle biraz sonra gelebiliyor
-	check(Holidays.gifts.size() == 0 and (Net.my_money() > m0 or int(Rpg.sheet.items.get("kurabiye", 0)) > k0), "hediye kutusu açıldı")
+	# kurabiye eşyası sheet güncellemesiyle biraz sonra gelebiliyor. Yılbaşında sunucu 20 sn'de bir
+	# yeni kutu da bıraktığı için "hiç kutu kalmadı" değil, "bu kutu gitti" denetlenir.
+	var gid := int(gf.id)
+	var gift_gone := func(): return not Holidays.gifts.any(func(g): return int(g.id) == gid)
+	await _until(func(): return gift_gone.call() and (Net.my_money() > m0 or int(Rpg.sheet.items.get("kurabiye", 0)) > k0), 3.0)
+	check(gift_gone.call() and (Net.my_money() > m0 or int(Rpg.sheet.items.get("kurabiye", 0)) > k0), "hediye kutusu açıldı")
 	w.my_pos = Holidays.SANTA + Vector2(0, 40)
 	await _wait(0.3)
 	var m1 := Net.my_money()
@@ -3107,7 +3117,8 @@ func _test_17(w) -> void:
 	Paint.fire(Vector2.RIGHT)
 	await _wait(0.1)
 	check(Paint._balls.size() > b0 or Paint.balls.size() > 0, "boya topu atıldı")
-	await _wait(6.0)
+	# botların ilk isabeti rastgele zamanda gelir: 6 sn yerine en çok 25 sn bekle
+	await _until(func(): return int(Paint._score.kirmizi) + int(Paint._score.mavi) > 0, 25.0)
 	check(int(Paint._score.kirmizi) + int(Paint._score.mavi) > 0, "vuruşlar sayılıyor (%d – %d)" % [int(Paint._score.kirmizi), int(Paint._score.mavi)])
 	var m3 := Net.my_money()
 	Paint._finish("kirmizi")
@@ -4595,6 +4606,16 @@ func _seat_count() -> int:
 
 func _wait(s: float) -> void:
 	await get_tree().create_timer(s).timeout
+
+
+## Koşul doğru olana kadar (en çok timeout saniye) bekler; sonucu döndürür.
+## Sabit beklemeler yavaş makinelerde (CI) yetmeyebiliyor; sonuca dayanan kontroller bununla beklesin.
+func _until(cond: Callable, timeout: float) -> bool:
+	var t := 0.0
+	while not cond.call() and t < timeout:
+		await _wait(0.1)
+		t += 0.1
+	return cond.call()
 
 
 func _on_fish(d: Dictionary) -> void:
