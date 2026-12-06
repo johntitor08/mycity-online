@@ -45,7 +45,8 @@ calistir() {
 	return "$(cat "$TMP/kod")"
 }
 
-G --test-yardimci > "$TMP/yardimci.log" 2>&1 &
+# Yardımcı istemci ekransız ve sınırsız kare hızında bir çekirdeği doldurur; asıl testten CPU çalmasın.
+godot_calistir --headless --max-fps 30 --path "$D" -- --test-yardimci > "$TMP/yardimci.log" 2>&1 &
 PIDLER="$PIDLER $!"
 calistir ev_sahibi "OK|HATA|SONUÇ|poker\]|atlandı" --test-host
 kod1=$?

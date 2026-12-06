@@ -2086,7 +2086,8 @@ func _test_12(w) -> void:
 	Biz.menu_add(bp, "menemen")
 	await _wait(0.3)
 	var menu: Dictionary = Biz.menu_of(Land.view[bp])
-	check(menu.has("menemen") and int(menu.menemen.n) >= 3 and int(Rpg.sheet.items.get("menemen", 0)) == 0, "menemen menüye kondu")
+	# NPC müşteriler menüden hemen alabildiği için tam 3 aranmaz: çantadakilerin hepsi menüye geçti mi?
+	check(menu.has("menemen") and int(menu.menemen.n) >= 1 and int(Rpg.sheet.items.get("menemen", 0)) == 0, "menemen menüye kondu (%d)" % int(menu.get("menemen", {}).get("n", 0)))
 	var v := Kitchen.dish_value("menemen")
 	Biz.menu_price(bp, "menemen", int(v * 0.5))
 	await _wait(0.3)

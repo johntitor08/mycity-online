@@ -15,7 +15,8 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
 function Start-ArkaPlan([string]$ad, [string[]]$oyunArg) {
 	# Çıktısı okunmayan ekransız Godot (test.sh'deki "> /dev/null 2>&1 &").
-	$arg = Format-GodotArgumanlari (@('--headless', '--path', $D, '--') + $oyunArg)
+	# Arka plandaki süreçler sınırsız kare hızında bir çekirdeği doldurmasın (asıl testten CPU çalmasın).
+	$arg = Format-GodotArgumanlari (@('--headless', '--max-fps', '30', '--path', $D, '--') + $oyunArg)
 	$p = Start-Process -FilePath $g.Console -ArgumentList $arg -NoNewWindow -PassThru `
 		-RedirectStandardOutput (Join-Path $TMP "$ad.log") -RedirectStandardError (Join-Path $TMP "$ad.err")
 	$arkaPlan.Add($p)
