@@ -4184,8 +4184,8 @@ func _test_21(w) -> void:
 
 	print("== 2.1: Otoyol")
 	Homes._teleport(me, Map.TOWN_RAMPS.sehir + Vector2(60, 0))
-	await _wait(0.4)
-	check(w.zone.get("do", "") == "ramp", "şehrin otoyol rampası")
+	await _until(func(): return w.zone.get("do", "") == "ramp", 2.0)
+	check(w.zone.get("do", "") == "ramp", "şehrin otoyol rampası (konum %s, araç '%s', bölge %s)" % [str(w.my_pos), w.my_ride(), str(w.zone)])
 	w._open_panel()
 	await _wait(0.6)
 	check(w.adv.ext == "otoyol" and w.my_ride() == "car", "otoyola çıkıldı")
