@@ -371,6 +371,7 @@ func _client_kaplica(w) -> void:
 		return
 	w.my_pos = Map.OTOGARS.sehir + Vector2(0, 40)
 	await _wait(0.8)
+	await _pos_synced(w)
 	Roads.take_bus("camlibel")
 	var t := 0.0
 	while t < Roads.BUS_TIME + 6.0 and not Map.CAMLIBEL.has_point(w.my_pos):
@@ -414,6 +415,7 @@ func _client_kaplica(w) -> void:
 		w.my_pos = w.my_pos.move_toward(og, 9.0)
 		await get_tree().process_frame
 	await _wait(0.6)
+	await _pos_synced(w)
 	Roads.take_bus("sehir")
 	t = 0.0
 	while t < Roads.BUS_TIME + 6.0 and Map.region_of(w.my_pos) != "sehir":
@@ -429,8 +431,9 @@ func _client_rock_hold(w) -> void:
 	var tb: Rect2 = Map.building("teleferik").rect
 	w.my_pos = Vector2(tb.get_center().x, tb.end.y + 12)
 	await _wait(0.6)
+	await _pos_synced(w)
 	Mountain.go_up()
-	await _wait(1.0)
+	await _until(func(): return Map.MOUNTAIN.has_point(w.my_pos), 3.0)
 	if not Map.MOUNTAIN.has_point(w.my_pos):
 		check(false, "teleferikle dağa çıkıldı (%s; para %d, hava %s, hapiste %.0f sn)" % [str(w.my_pos), Net.my_money(), Env.weather, Police.jail_left()])
 		return
@@ -1255,6 +1258,8 @@ func _test_07(w) -> void:
 	w.my_pos = Vector2(1500.0 + 60.0 * float(lane[1]), float(lane[0]))
 	await _wait(0.4)
 	check(is_equal_approx(float(car.x), 1500.0), "NPC araba önündeki oyuncu için durdu")
+	# otobüs oyuncunun üstünden geçerken oyuncu "araç içinde" sayılır ve her yere basabilir: geçmesini bekle
+	await _until(func(): return not w._can_stand(Vector2(1500.0, float(lane[0])), ""), 10.0)
 	check(not w._can_stand(Vector2(1500.0, float(lane[0])), ""), "NPC arabanın içine girilemiyor (oyuncu %s, arabalar %s)" % [str(w.my_pos), str(w.npc.cars.map(func(c): return [c.lane, snappedf(float(c.x), 1.0)]))])
 	w.my_pos = Map.SPAWN + Vector2(0, -40)
 	await _wait(0.6)
@@ -2422,7 +2427,8 @@ func _test_14(w) -> void:
 	var m0 := Net.my_money()
 	School.start_exam("finans")
 	await _wait(0.3)
-	check(Net.my_money() == m0 and School._exams.get(me, {}).is_empty(), "kalınca 2 dk tekrar girilemiyor")
+	# (o sırada başka bir yerden para gelebilir: ücret alınmadıysa para azalmamış olmalı)
+	check(Net.my_money() >= m0 and School._exams.get(me, {}).is_empty(), "kalınca 2 dk tekrar girilemiyor (para %d -> %d)" % [m0, Net.my_money()])
 
 	print("== 1.4: Dedektif")
 	w.my_pos = Map.DETECTIVE + Vector2(0, 40)
@@ -3333,7 +3339,7 @@ func _test_18(w) -> void:
 
 	print("== 1.8: Zindan")
 	Homes._teleport(me, Map.DUNGEON_DOOR + Vector2(0, 60))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "d_door", 3.0)
 	check(w.zone.get("do", "") == "d_door", "mağara kapısı")
 	w._open_panel()
 	await _wait(0.3)
@@ -3372,14 +3378,14 @@ func _test_18(w) -> void:
 	check(str(Dungeon.run.state) == "clear" and Net.my_money() > m0, "kat temizlendi, ganimet (%s)" % U.money(Net.my_money() - m0))
 	check(rec.ach.got.has("monster1") and int(rec.combat.best_floor) == 1, "İlk Kan başarımı, en iyi kat 1")
 	w.my_pos = Dungeon.run.chest + Vector2(0, 30)
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "d_chest", 3.0)
 	check(w.zone.get("do", "") == "d_chest", "sandık")
 	var m1 := Net.my_money()
 	w._open_panel()
 	await _wait(0.4)
 	check(bool(Dungeon.run.opened) and Net.my_money() > m1, "sandık açıldı (+%s)" % U.money(Net.my_money() - m1))
 	w.my_pos = Dungeon.run.stairs + Vector2(-40, 0)
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "d_down", 3.0)
 	check(w.zone.get("do", "") == "d_down", "merdiven")
 	w._open_panel()
 	await _wait(0.6)
@@ -3419,13 +3425,13 @@ func _test_18(w) -> void:
 	if bars.size() == 1:
 		check(not w._can_stand(Vector2(bars[0][0], bars[0][1]), ""), "barikat yolu keser")
 	Homes._teleport(me, Zombies.defense_pos() + Vector2(0, 40))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "c_shop", 3.0)
 	check(w.zone.get("do", "") == "c_shop", "savunma merkezi (%s)" % str(w.zone))
 	var civ: Array = Zombies.state.get("civ", [])
 	check(civ.size() == Zombies.CIVILIANS, "%d mahsur vatandaş" % civ.size())
 	if not civ.is_empty():
 		Homes._teleport(me, Vector2(civ[0][0], civ[0][1]) + Vector2(30, 0))
-		await _wait(0.4)
+		await _until(func(): return w.zone.get("do", "") == "z_rescue", 3.0)
 		check(w.zone.get("do", "") == "z_rescue", "vatandaş yanında (%s, %s)" % [str(civ[0]), str(w.zone)])
 		var m3 := Net.my_money()
 		w._open_panel()
@@ -3453,7 +3459,7 @@ func _test_18(w) -> void:
 	await _wait(Airport.FLIGHT_TIME + 1.0)
 	check(w.adv.ext == "uzay" and w.zone.get("type", "") == "terminal", "uzay üssüne uçuldu")
 	Homes._teleport(me, Map.SPACE_SHOP + Vector2(0, 20))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "s_shop", 3.0)
 	check(w.zone.get("do", "") == "s_shop", "roket atölyesi")
 	w._open_panel()
 	await _wait(0.3)
@@ -3465,7 +3471,7 @@ func _test_18(w) -> void:
 	check(bool(Space.my.rocket) and bool(Space.my.suit) and bool(Space.my.drill), "roket, giysi, matkap alındı")
 	check(rec.ach.got.has("rocket"), "Roket Bilimci başarımı")
 	Homes._teleport(me, Map.SPACE_PAD + Vector2(0, 60))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "s_launch", 3.0)
 	check(w.zone.get("do", "") == "s_launch", "fırlatma rampası")
 	w._open_panel()
 	await _wait(0.4)
@@ -3475,7 +3481,7 @@ func _test_18(w) -> void:
 	check(rec.ach.got.has("moon1"), "Ay'da İlk Adım başarımı")
 	var rp: Vector2 = Space.rock_positions()[0]
 	Homes._teleport(me, rp + Vector2(0, 40))
-	await _wait(0.5)
+	await _until(func(): return w.zone.get("do", "") == "s_mine", 3.0)
 	check(w.zone.get("do", "") == "s_mine", "Ay taşı yanında")
 	for k in Space.ROCK_HP:
 		Space.mine(0)
@@ -3492,7 +3498,7 @@ func _test_18(w) -> void:
 	await _wait(0.4)
 	check(int(Space.my.he) == 1, "Helyum-3 toplandı")
 	Homes._teleport(me, Map.MOON_BASE.get_center())
-	await _wait(0.5)
+	await _until(func(): return w.zone.get("do", "") == "s_base" and Space.o2 > o2a - 2.0, 3.0)
 	check(w.zone.get("do", "") == "s_base" and Space.o2 > o2a - 2.0, "üs kubbesi (oksijen doluyor)")
 	Space.donate("bayrak")
 	await _wait(0.4)
@@ -3564,7 +3570,7 @@ func _test_18(w) -> void:
 	check(center.down.size() >= 3 and gut.gutter and gut.down.is_empty(), "fizik: ortadan %d lobut, kenardan oluk" % center.down.size())
 	var br: Rect2 = Map.BOWLING.rect
 	Homes._teleport(me, Vector2(br.get_center().x, br.end.y + 20))
-	await _wait(0.5)
+	await _until(func(): return w.zone.get("do", "") == "b_open", 3.0)
 	check(w.zone.get("do", "") == "b_open", "bowling salonu")
 	w._open_panel()
 	await _wait(0.3)
@@ -3613,7 +3619,7 @@ func _test_19(w) -> void:
 	print("== 1.9: Tuning")
 	var tr: Rect2 = Map.TUNING.rect
 	Homes._teleport(me, Vector2(tr.get_center().x, tr.end.y + 20))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "tuning", 3.0)
 	check(w.zone.get("do", "") == "tuning", "tuning garajı")
 	w._open_panel()
 	await _wait(0.3)
@@ -3657,7 +3663,7 @@ func _test_19(w) -> void:
 
 	print("== 1.9: Pazar meydanı")
 	Homes._teleport(me, Map.stall_front(0))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "stall", 3.0)
 	check(w.zone.get("do", "") == "stall", "tezgâhın önü")
 	var m0 := Net.my_money()
 	Stalls.rent(0)
@@ -3691,7 +3697,7 @@ func _test_19(w) -> void:
 	check(w.panel != null, "tezgâh paneli")
 	w._close_panel()
 	Homes._teleport(me, Map.WANTED_BOARD + Vector2(0, 40))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "wanted", 3.0)
 	check(w.zone.get("do", "") == "wanted", "alım ilanları panosu")
 	var m2 := Net.my_money()
 	Stalls.post_wanted("crop", "misir", 3, 30)
@@ -3713,7 +3719,7 @@ func _test_19(w) -> void:
 	await _wait(0.3)
 	var sp0 := int(PetShow.my.get("speed", 0))
 	Homes._teleport(me, Map.PET_SPOTS.kosu + Vector2(0, 30))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "pet_train", 3.0)
 	check(w.zone.get("do", "") == "pet_train", "koşu bandı")
 	w._open_panel()
 	await _wait(0.4)
@@ -3742,7 +3748,7 @@ func _test_19(w) -> void:
 	var cups: Dictionary = rec.pet.show.cups
 	check(str(PetShow.race.get("state", "")) in ["done", "idle"], "yarış bitti (kupalar: %d/%d/%d)" % [int(cups.gold), int(cups.silver), int(cups.bronze)])
 	Homes._teleport(me, Vector2(Map.PET_STAGE.get_center().x, Map.PET_STAGE.end.y + 30))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "pet_show", 3.0)
 	check(w.zone.get("do", "") == "pet_show", "güzellik şovu sahnesi")
 	w._open_panel()
 	await _wait(0.6)
@@ -3809,13 +3815,13 @@ func _test_19(w) -> void:
 	await _wait(0.2)
 	check(w.panel == null, "hasarlı binanın paneli açılmaz")
 	Homes._teleport(me, Map.AID_TENT + Vector2(0, 40))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "aid", 3.0)
 	check(w.zone.get("do", "") == "aid", "yardım çadırı")
 	w._open_panel()
 	await _wait(0.4)
 	check(int(Disasters.state.carry) == Disasters.CARRY_MAX, "3 ilk yardım çantası alındı")
 	Homes._teleport(me, pl0 + Vector2(0, 50))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "pile", 3.0)
 	check(w.zone.get("do", "") == "pile", "enkaz başında")
 	for k in Disasters.PILE_HP:
 		Disasters.work_pile(0)
@@ -3836,7 +3842,7 @@ func _test_19(w) -> void:
 	Disasters._people = Disasters._people.filter(func(x): return (x.p as Vector2).distance_to(door) > 200.0)
 	Disasters._broadcast()
 	Homes._teleport(me, door)
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "repair", 3.0)
 	check(w.zone.get("do", "") == "repair", "hasarlı binanın önü (%s: %s)" % [bt, w.zone.get("label", w.zone.get("type", ""))])
 	for k in Disasters.BLD_NEED:
 		Disasters.repair(bt)
@@ -3852,7 +3858,7 @@ func _test_19(w) -> void:
 	Disasters._people = Disasters._people.filter(func(x): return (x.p as Vector2).distance_to(mdoor) > 200.0)
 	Disasters._broadcast()
 	Homes._teleport(me, mdoor)
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "repair", 3.0)
 	check(w.zone.get("do", "") == "repair", "hasarlı muhtarlık kapıdan onarılıyor (%s)" % w.zone.get("label", ""))
 	var m5 := Net.my_money()
 	Disasters._piles.clear()
@@ -3983,7 +3989,7 @@ func _test_20(w) -> void:
 
 	print("== 2.0: Denizaltı ve Batık Şehir")
 	Homes._teleport(me, Map.SUB_DOCK + Vector2(0, 40))
-	await _wait(0.5)
+	await _until(func(): return w.zone.get("do", "") == "sub", 3.0)
 	check(w.zone.get("do", "") == "sub", "denizaltı tersanesi")
 	# 2.4.2: denizaltı yokken tersanede F binmez, nereden alınacağını söyler
 	w._toggle_vehicle()
@@ -4009,7 +4015,7 @@ func _test_20(w) -> void:
 	check(ck in Deep.my.found and Net.my_money() > m2, "%s tarandı, ansiklopediye girdi" % Deep.CREATURES[ck][0])
 	var rp0: Vector2 = Deep.ruin_positions()[0]
 	Homes._teleport(me, rp0 + Vector2(0, 50))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "deep_loot", 3.0)
 	check(w.zone.get("do", "") == "deep_loot", "harabe sandığı")
 	w._open_panel()
 	await _wait(0.4)
@@ -4033,7 +4039,7 @@ func _test_20(w) -> void:
 	w._toggle_vehicle()
 	await _wait(0.4)
 	Homes._teleport(me, Map.DEEP_GATE + Vector2(40, 40))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "deep_up", 3.0)
 	check(w.zone.get("do", "") == "deep_up", "yüzeye çıkış kapısı")
 	w._open_panel()
 	await _wait(0.5)
@@ -4054,7 +4060,7 @@ func _test_20(w) -> void:
 	Election._data()["mayor"] = Net.my_name
 	Election._data()["treasury"] = 5000
 	Homes._teleport(me, Map.PROJECT_BOARD + Vector2(0, 40))
-	await _wait(0.5)
+	await _until(func(): return w.zone.get("do", "") == "projects", 3.0)
 	check(w.zone.get("do", "") == "projects", "proje panosu")
 	w._open_panel()
 	await _wait(0.3)
@@ -4083,7 +4089,7 @@ func _test_20(w) -> void:
 	Projects._mdata()["muhtar"] = Net.my_name
 	var orr: Rect2 = Map.MAHALLE_OFFICE.rect
 	Homes._teleport(me, Vector2(orr.get_center().x, orr.end.y + 20))
-	await _wait(0.5)
+	await _until(func(): return w.zone.get("do", "") == "mahalle", 3.0)
 	check(w.zone.get("do", "") == "mahalle", "mahalle muhtarlığı")
 	Projects.m_set_rent(500)
 	Projects.m_market_day()
@@ -4180,7 +4186,9 @@ func _test_21(w) -> void:
 	w._toggle_vehicle()
 	await _wait(0.4)
 	check(w.my_ride() == "car" and Map.on_road(w.my_pos), "yol kenarında binildi, araba yola oturdu")
-	check(not w._can_stand(Vector2(1340, 522), "car") and w._can_stand(Vector2(1340, 445), "car"), "araba yoldan çıkamaz")
+	# yol üstündeki nokta NPC araba ya da otobüs geçerken dolu olabilir: geçmesini bekle
+	await _until(func(): return w._can_stand(Vector2(1340, 445), "car"), 10.0)
+	check(not w._can_stand(Vector2(1340, 522), "car") and w._can_stand(Vector2(1340, 445), "car"), "araba yoldan çıkamaz (konum %s, otobüs %s)" % [str(w.my_pos), str(w._in_bus(Vector2(1340, 445)))])
 	check(w._can_stand(Vector2(1340, 522), ""), "yaya yol dışına (kaldırıma) çıkar")
 
 	print("== 2.1: Otoyol")
@@ -4195,7 +4203,7 @@ func _test_21(w) -> void:
 	check(w.my_ride() == "car", "otoyolda arabadan inilmez")
 	check(not w._can_stand(Vector2(w.my_pos.x, Map.HWY_ROAD.position.y - 60), "car"), "otoyolda yoldan çıkılmaz")
 	Homes._teleport(me, Vector2(Map.HWY_RAMPS.yalikent + 100, Map.HWY_ROAD.position.y + 60))
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "exit" and w.zone.get("to", "") == "yalikent", 3.0)
 	check(w.zone.get("do", "") == "exit" and w.zone.get("to", "") == "yalikent", "Yalıkent çıkışı")
 	w._open_panel()
 	await _wait(0.6)
@@ -4254,7 +4262,7 @@ func _test_21(w) -> void:
 
 	print("== 2.1: Otogar ve Çamlıbel")
 	Homes._teleport(me, Map.OTOGARS.yalikent)
-	await _wait(0.4)
+	await _until(func(): return w.zone.get("do", "") == "otogar", 3.0)
 	check(w.zone.get("do", "") == "otogar", "Yalıkent otogarı")
 	w._open_panel()
 	await _wait(0.3)
@@ -4622,6 +4630,14 @@ func _until(cond: Callable, timeout: float) -> bool:
 		await _wait(0.1)
 		t += 0.1
 	return cond.call()
+
+
+## İstemci modunda sunucu konumumuzu görene kadar bekler: konuma bağlı istekler (otobüs, teleferik)
+## sunucu eski konumu bilirken gönderilirse reddedilir. Yük altındaki CI'da konum güncellemesi gecikebiliyor.
+func _pos_synced(w) -> bool:
+	if Net.is_server():
+		return true
+	return await _until(func(): return Net.pos_view.has(Net.my_id()) and Vector2(Net.pos_view[Net.my_id()]).distance_to(w.my_pos) < 16.0, 3.0)
 
 
 func _on_fish(d: Dictionary) -> void:
