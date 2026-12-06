@@ -15,7 +15,8 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
 function Start-ArkaPlan([string]$ad, [string[]]$oyunArg) {
 	# Çıktısı okunmayan ekransız Godot (test.sh'deki "> /dev/null 2>&1 &").
-	$arg = Format-GodotArgumanlari (@('--headless', '--path', $D, '--') + $oyunArg)
+	# Arka plandaki süreçler sınırsız kare hızında bir çekirdeği doldurmasın (asıl testten CPU çalmasın).
+	$arg = Format-GodotArgumanlari (@('--headless', '--max-fps', '30', '--path', $D, '--') + $oyunArg)
 	$p = Start-Process -FilePath $g.Console -ArgumentList $arg -NoNewWindow -PassThru `
 		-RedirectStandardOutput (Join-Path $TMP "$ad.log") -RedirectStandardError (Join-Path $TMP "$ad.err")
 	$arkaPlan.Add($p)
@@ -36,7 +37,7 @@ try {
 	$kod1 = Invoke-Test 'OK|HATA|SONUÇ|poker\]|atlandı' @('--test-host')
 	if ($kod1 -ne 0) { Write-Host "HATA  ev sahibi testi başarısız (çıkış $kod1)" }
 	# Test sunucusu ayrı portta çalışır; açık bir oyun sunucusuyla çakışmaz.
-	Start-ArkaPlan 'sunucu' @('--sunucu', '--port=7795', '--kayit=user://test_srv.json', '--hizsiz')
+	Start-ArkaPlan 'sunucu' @('--sunucu', '--port=7795', '--kayit=user://test_srv.json', '--hizsiz', '--olaysiz')
 	Start-Sleep -Seconds 3
 	$kod2 = Invoke-Test 'HATA|SONUÇ' @('--test-istemci', '--port=7795')
 	if ($kod2 -ne 0) { Write-Host "HATA  sunucu + istemci testi başarısız (çıkış $kod2)" }

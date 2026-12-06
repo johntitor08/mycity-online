@@ -377,7 +377,7 @@ func _client_kaplica(w) -> void:
 		await _wait(0.5)
 		t += 0.5
 	if not Map.CAMLIBEL.has_point(w.my_pos):
-		check(false, "istemci otobüsle Çamlıbel'e vardı (%s)" % str(w.my_pos))
+		check(false, "istemci otobüsle Çamlıbel'e vardı (%s; para %d, hava %s, hapiste %.0f sn, araç '%s')" % [str(w.my_pos), Net.my_money(), Env.weather, Police.jail_left(), w.my_ride()])
 		return
 	await _wait(0.5)
 	var br: Rect2 = Map.any_building("kaplica").rect
@@ -432,7 +432,7 @@ func _client_rock_hold(w) -> void:
 	Mountain.go_up()
 	await _wait(1.0)
 	if not Map.MOUNTAIN.has_point(w.my_pos):
-		check(false, "teleferikle dağa çıkıldı")
+		check(false, "teleferikle dağa çıkıldı (%s; para %d, hava %s, hapiste %.0f sn)" % [str(w.my_pos), Net.my_money(), Env.weather, Police.jail_left()])
 		return
 	w.my_pos = Map.MOUNTAIN_BUILDINGS[0].rect.get_center() + Vector2(0, 110)
 	await _wait(0.6)
@@ -1247,10 +1247,15 @@ func _test_07(w) -> void:
 	var car: Dictionary = w.npc.cars[1]
 	var lane: Array = Map.TRAFFIC_LANES[car.lane]
 	car.x = 1500.0
+	# aynı şeritteki diğer NPC arabalar oyuncunun durduğu yere denk gelirse oyuncu "araba içinde" sayılır
+	# ve kontrol anlamsızlaşır: onları bu arabanın 1500 px arkasına al.
+	for oc in w.npc.cars:
+		if oc != car and int(oc.lane) == int(car.lane):
+			oc.x = 1500.0 - 1500.0 * float(lane[1])
 	w.my_pos = Vector2(1500.0 + 60.0 * float(lane[1]), float(lane[0]))
 	await _wait(0.4)
 	check(is_equal_approx(float(car.x), 1500.0), "NPC araba önündeki oyuncu için durdu")
-	check(not w._can_stand(Vector2(1500.0, float(lane[0])), ""), "NPC arabanın içine girilemiyor")
+	check(not w._can_stand(Vector2(1500.0, float(lane[0])), ""), "NPC arabanın içine girilemiyor (oyuncu %s, arabalar %s)" % [str(w.my_pos), str(w.npc.cars.map(func(c): return [c.lane, snappedf(float(c.x), 1.0)]))])
 	w.my_pos = Map.SPAWN + Vector2(0, -40)
 	await _wait(0.6)
 	check(float(car.x) != 1500.0, "yol açılınca araba devam etti")
@@ -2081,7 +2086,8 @@ func _test_12(w) -> void:
 	Biz.menu_add(bp, "menemen")
 	await _wait(0.3)
 	var menu: Dictionary = Biz.menu_of(Land.view[bp])
-	check(menu.has("menemen") and int(menu.menemen.n) >= 3 and int(Rpg.sheet.items.get("menemen", 0)) == 0, "menemen menüye kondu")
+	# NPC müşteriler menüden hemen alabildiği için tam 3 aranmaz: çantadakilerin hepsi menüye geçti mi?
+	check(menu.has("menemen") and int(menu.menemen.n) >= 1 and int(Rpg.sheet.items.get("menemen", 0)) == 0, "menemen menüye kondu (%d)" % int(menu.get("menemen", {}).get("n", 0)))
 	var v := Kitchen.dish_value("menemen")
 	Biz.menu_price(bp, "menemen", int(v * 0.5))
 	await _wait(0.3)
@@ -2282,6 +2288,10 @@ func _test_13(w) -> void:
 	w._close_panel()
 
 	print("== 1.3: Kamp ve orman")
+	# Gece dağda biri varsa sunucu rastgele kayan yıldız atar ve bölge "dilek tut" olur;
+	# kamp bölgesi testleri buna takılmasın (dilek testi kendi yıldızını kurar).
+	Camp._star_next = Time.get_ticks_msec() / 1000.0 + 1e6
+	Camp.star = {}
 	w.my_pos = Map.building("teleferik").rect.get_center() + Vector2(0, 70)
 	await _wait(0.3)
 	Mountain.go_up()
@@ -2344,11 +2354,13 @@ func _test_13(w) -> void:
 	w.my_pos = Map.CAMP.get_center()
 	await _wait(0.2)
 	Camp.wish()
-	await _wait(0.3)
+	await _until(func(): return Net.my_money() >= m3 + Camp.STAR_REWARD, 3.0)
+	await _wait(0.3)          # başarım ödülü de gelsin
 	var m4 := Net.my_money()
 	Camp.wish()
-	await _wait(0.3)
-	check(m4 >= m3 + Camp.STAR_REWARD and Net.my_money() == m4, "kayan yıldıza dilek tutuldu (bir kez)")
+	await _wait(0.5)
+	# ikinci dilek ödül vermez (arada maaş gibi başka küçük gelirler olabilir: tam eşitlik aranmaz)
+	check(m4 >= m3 + Camp.STAR_REWARD and Net.my_money() < m4 + Camp.STAR_REWARD, "kayan yıldıza dilek tutuldu (bir kez)")
 	check(Kitchen.RECIPES.has("mantar_sote") and Kitchen.dish_value("orman_turtasi") > 0, "orman tarifleri")
 	check(Museum.all_keys().has("barn:kuzugobegi"), "müzede Orman koleksiyonu")
 	w.my_pos = Map.TELESCOPE + Vector2(0, 40)
@@ -2625,8 +2637,12 @@ func _test_15(w) -> void:
 	var m0 := Net.my_money()
 	var k0 := int(Rpg.sheet.items.get("kurabiye", 0))
 	w._open_panel()
-	await _wait(0.9)          # kurabiye eşyası sheet güncellemesiyle biraz sonra gelebiliyor
-	check(Holidays.gifts.size() == 0 and (Net.my_money() > m0 or int(Rpg.sheet.items.get("kurabiye", 0)) > k0), "hediye kutusu açıldı")
+	# kurabiye eşyası sheet güncellemesiyle biraz sonra gelebiliyor. Yılbaşında sunucu 20 sn'de bir
+	# yeni kutu da bıraktığı için "hiç kutu kalmadı" değil, "bu kutu gitti" denetlenir.
+	var gid := int(gf.id)
+	var gift_gone := func(): return not Holidays.gifts.any(func(g): return int(g.id) == gid)
+	await _until(func(): return gift_gone.call() and (Net.my_money() > m0 or int(Rpg.sheet.items.get("kurabiye", 0)) > k0), 3.0)
+	check(gift_gone.call() and (Net.my_money() > m0 or int(Rpg.sheet.items.get("kurabiye", 0)) > k0), "hediye kutusu açıldı")
 	w.my_pos = Holidays.SANTA + Vector2(0, 40)
 	await _wait(0.3)
 	var m1 := Net.my_money()
@@ -3107,7 +3123,8 @@ func _test_17(w) -> void:
 	Paint.fire(Vector2.RIGHT)
 	await _wait(0.1)
 	check(Paint._balls.size() > b0 or Paint.balls.size() > 0, "boya topu atıldı")
-	await _wait(6.0)
+	# botların ilk isabeti rastgele zamanda gelir: 6 sn yerine en çok 25 sn bekle
+	await _until(func(): return int(Paint._score.kirmizi) + int(Paint._score.mavi) > 0, 25.0)
 	check(int(Paint._score.kirmizi) + int(Paint._score.mavi) > 0, "vuruşlar sayılıyor (%d – %d)" % [int(Paint._score.kirmizi), int(Paint._score.mavi)])
 	var m3 := Net.my_money()
 	Paint._finish("kirmizi")
@@ -3403,13 +3420,13 @@ func _test_18(w) -> void:
 		check(not w._can_stand(Vector2(bars[0][0], bars[0][1]), ""), "barikat yolu keser")
 	Homes._teleport(me, Zombies.defense_pos() + Vector2(0, 40))
 	await _wait(0.4)
-	check(w.zone.get("do", "") == "c_shop", "savunma merkezi")
+	check(w.zone.get("do", "") == "c_shop", "savunma merkezi (%s)" % str(w.zone))
 	var civ: Array = Zombies.state.get("civ", [])
 	check(civ.size() == Zombies.CIVILIANS, "%d mahsur vatandaş" % civ.size())
 	if not civ.is_empty():
 		Homes._teleport(me, Vector2(civ[0][0], civ[0][1]) + Vector2(30, 0))
 		await _wait(0.4)
-		check(w.zone.get("do", "") == "z_rescue", "vatandaş yanında")
+		check(w.zone.get("do", "") == "z_rescue", "vatandaş yanında (%s, %s)" % [str(civ[0]), str(w.zone)])
 		var m3 := Net.my_money()
 		w._open_panel()
 		await _wait(0.4)
@@ -4168,8 +4185,8 @@ func _test_21(w) -> void:
 
 	print("== 2.1: Otoyol")
 	Homes._teleport(me, Map.TOWN_RAMPS.sehir + Vector2(60, 0))
-	await _wait(0.4)
-	check(w.zone.get("do", "") == "ramp", "şehrin otoyol rampası")
+	await _until(func(): return w.zone.get("do", "") == "ramp", 2.0)
+	check(w.zone.get("do", "") == "ramp", "şehrin otoyol rampası (konum %s, araç '%s', bölge %s)" % [str(w.my_pos), w.my_ride(), str(w.zone)])
 	w._open_panel()
 	await _wait(0.6)
 	check(w.adv.ext == "otoyol" and w.my_ride() == "car", "otoyola çıkıldı")
@@ -4595,6 +4612,16 @@ func _seat_count() -> int:
 
 func _wait(s: float) -> void:
 	await get_tree().create_timer(s).timeout
+
+
+## Koşul doğru olana kadar (en çok timeout saniye) bekler; sonucu döndürür.
+## Sabit beklemeler yavaş makinelerde (CI) yetmeyebiliyor; sonuca dayanan kontroller bununla beklesin.
+func _until(cond: Callable, timeout: float) -> bool:
+	var t := 0.0
+	while not cond.call() and t < timeout:
+		await _wait(0.1)
+		t += 0.1
+	return cond.call()
 
 
 func _on_fish(d: Dictionary) -> void:
