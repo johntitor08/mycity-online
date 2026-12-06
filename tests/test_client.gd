@@ -1247,10 +1247,15 @@ func _test_07(w) -> void:
 	var car: Dictionary = w.npc.cars[1]
 	var lane: Array = Map.TRAFFIC_LANES[car.lane]
 	car.x = 1500.0
+	# aynı şeritteki diğer NPC arabalar oyuncunun durduğu yere denk gelirse oyuncu "araba içinde" sayılır
+	# ve kontrol anlamsızlaşır: onları bu arabanın 1500 px arkasına al.
+	for oc in w.npc.cars:
+		if oc != car and int(oc.lane) == int(car.lane):
+			oc.x = 1500.0 - 1500.0 * float(lane[1])
 	w.my_pos = Vector2(1500.0 + 60.0 * float(lane[1]), float(lane[0]))
 	await _wait(0.4)
 	check(is_equal_approx(float(car.x), 1500.0), "NPC araba önündeki oyuncu için durdu")
-	check(not w._can_stand(Vector2(1500.0, float(lane[0])), ""), "NPC arabanın içine girilemiyor")
+	check(not w._can_stand(Vector2(1500.0, float(lane[0])), ""), "NPC arabanın içine girilemiyor (oyuncu %s, arabalar %s)" % [str(w.my_pos), str(w.npc.cars.map(func(c): return [c.lane, snappedf(float(c.x), 1.0)]))])
 	w.my_pos = Map.SPAWN + Vector2(0, -40)
 	await _wait(0.6)
 	check(float(car.x) != 1500.0, "yol açılınca araba devam etti")
