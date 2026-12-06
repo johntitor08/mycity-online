@@ -329,7 +329,7 @@ func draw_town(ext: String, view: Rect2, items: Array) -> void:
 		_road(rr)
 	for i in range(Map.CITY_PLOTS, Map.KASABA_END):
 		if view.intersects(Map.plot_rect(i).grow(100)):
-			w._draw_plot(i)
+			w.downtown._draw_plot(i)
 	for b in (Map.YK_BUILDINGS if ext == "yalikent" else Map.CB_BUILDINGS):
 		if view.intersects((b.rect as Rect2).grow(60)):
 			items.append([(b.rect as Rect2).end.y, "tbuild", b])

@@ -421,7 +421,7 @@ func _draw_konut(view: Rect2) -> void:
 			_road(st, true)
 	for i in range(Map.KONUT_FIRST, Map.PLOT_COUNT):
 		if view.intersects(Map.plot_rect(i).grow(100)):
-			w._draw_plot(i)
+			w.downtown._draw_plot(i)
 	var sp := Vector2(Map.TOWN_AVE.end.x + 20, Map.KONUT.position.y + 4)
 	if view.has_point(sp):
 		w.draw_rect(Rect2(sp, Vector2(250, 26)), Color("#14532d"))

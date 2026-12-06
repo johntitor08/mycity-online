@@ -281,7 +281,7 @@ func draw_deep(view: Rect2, items: Array) -> void:
 			w.draw_rect(Rect2(cx - 10, p.y + 10 - hgt, 20, hgt), Color("#9aa9ad"))
 			w.draw_rect(Rect2(cx - 14, p.y + 10 - hgt - 8, 28, 8), Color("#b6c2c5"))
 		var full: bool = Deep.loot_ready[i] if i < Deep.loot_ready.size() else true
-		w._draw_ocean_chest(p + Vector2(0, 30), full)
+		w.offshore._draw_ocean_chest(p + Vector2(0, 30), full)
 	# hava kubbeleri
 	for dm in Deep.DOMES:
 		var c: Vector2 = dm.c

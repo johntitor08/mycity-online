@@ -695,7 +695,7 @@ func _draw_dungeon(view: Rect2, items: Array) -> void:
 		w.draw_rect(Rect2(st.x - 30, st.y + 20, 60, 16), Color.BLACK)
 		w._text(st + Vector2(-90, -76), "MERDİVEN ↓", 16, Color("#fde68a"), 180)
 		if not bool(r.get("opened", false)):
-			w._draw_ocean_chest(r.chest, true)
+			w.offshore._draw_ocean_chest(r.chest, true)
 	for q in r.pillars:
 		items.append([(q as Rect2).end.y, "pillar", q])
 	w._text(a.position + Vector2(0, 20), "%d. KAT%s" % [int(r.floor), "  ·  KAT TEMİZ!" if str(r.state) == "clear" else ""], 26, Color("#fde68a") if str(r.state) == "clear" else Color("#fca5a5"), a.size.x)

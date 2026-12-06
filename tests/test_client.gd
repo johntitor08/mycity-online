@@ -2911,7 +2911,7 @@ func _test_16(w) -> void:
 	check(w.my_ride() == "" and (OM.on_pier(w.my_pos) or OM.is_land(w.my_pos)), "iskeleye inildi")
 
 	print("== 1.6: Tersane")
-	w.my_pos = w._shipyard_pos() + Vector2(0, 40)
+	w.my_pos = w.offshore._shipyard_pos() + Vector2(0, 40)
 	await _wait(0.4)
 	check(w.zone.get("type", "") == "tersane", "tersane bölgesi")
 	w._open_panel()
@@ -2949,7 +2949,7 @@ func _test_16(w) -> void:
 	await _wait(0.5)
 	check(0 in Ocean.my.lit and Ocean.seen.count(1) > 60, "fener yandı, çevre haritada açıldı (%d hücre)" % Ocean.seen.count(1))
 	check(Ocean.my.found.size() >= found0, "keşfedilen adalar: %d" % Ocean.my.found.size())
-	w.open_ocean_map()
+	w.offshore.open_ocean_map()
 	await _wait(0.3)
 	check(w.panel != null, "okyanus haritası (M)")
 	w._close_panel()
@@ -2980,7 +2980,7 @@ func _test_16(w) -> void:
 	for k in 6:
 		if Ocean.kraken.is_empty():
 			break
-		w._harp_t = -10.0
+		w.offshore._harp_t = -10.0
 		w._open_panel()
 		await _wait(1.0)
 	check(Ocean.kraken.is_empty() and Net.my_money() > m5 and rec.ach.got.has("kraken"), "Kraken yenildi, ganimet alındı (+%d)" % (Net.my_money() - m5))
